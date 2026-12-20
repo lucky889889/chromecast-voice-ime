@@ -167,7 +167,7 @@ public sealed class BuiltInVoiceImeTests
     {
         var buffer = new BuiltInVoiceAudioBuffer();
         buffer.Append([1, 2, 3]);
-        Assert.Equal(0, buffer.CompleteAndTakeSamples().Length);
+        Assert.Empty(buffer.CompleteAndTakeSamples());
 
         buffer.Begin();
         buffer.Append([10, 20, 30]);
