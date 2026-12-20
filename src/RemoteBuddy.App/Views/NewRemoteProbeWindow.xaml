@@ -1,0 +1,555 @@
+<Window x:Class="RemoteBuddy.App.Views.NewRemoteProbeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:diag="clr-namespace:RemoteBuddy.Core.Diagnostics;assembly=RemoteBuddy.Core"
+        xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
+        Title="{resources:Loc Probe_WindowTitle}"
+        Width="820" Height="680" MinWidth="740" MinHeight="600"
+        Icon="pack://application:,,,/RemoteBuddy.App;component/Resources/app.ico"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource PrimaryBackgroundBrush}"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        PreviewKeyUp="OnWindowPreviewKeyUp">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Padding="20,14" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Close}" Padding="12,6" VerticalAlignment="Center" Click="OnCloseClick"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="📡" FontSize="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc Probe_Title}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        <TextBlock Text="{resources:Loc Probe_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Stepper Bar -->
+        <Border Grid.Row="1" Padding="18,10" Background="{DynamicResource SidebarBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
+            <ItemsControl ItemsSource="{Binding StepIndicators}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="6"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,6,0"
+                                    Background="{Binding BadgeColorHex, Converter={StaticResource ThemeBrushConverter}}">
+                                <TextBlock Text="{Binding BadgeText}" FontSize="11" FontWeight="Bold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{Binding TitleColorHex, Converter={StaticResource ThemeBrushConverter}}"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <!-- Main Step Content -->
+        <ScrollViewer Grid.Row="2" Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto" Padding="20">
+            <StackPanel>
+                <!-- Step 1: Select Device -->
+                <StackPanel Visibility="{Binding IsSelectDeviceStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="{resources:Loc Probe_Step1_Intro}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                    <DockPanel Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <Button Content="{resources:Loc Probe_OpenBtSettings}" Padding="10,5" Margin="0,0,8,0" Command="{Binding OpenBluetoothSettingsCommand}"/>
+                            <Button Content="{resources:Loc Probe_RefreshDevices}" Padding="12,5" Command="{Binding RefreshDevicesCommand}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"
+                                             Fill="{Binding IsBluetoothAvailable, Converter={StaticResource BoolToBrushConverter}}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Badge_SystemBt}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="10,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"
+                                             Fill="{Binding IsAdministrator, Converter={StaticResource BoolToBrushConverter}}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Badge_AdminEtw}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{resources:Loc Probe_BrandLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding UserBrandName, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                     ToolTip="{resources:Loc Probe_BrandTip}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{resources:Loc Probe_ModelLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding UserModelLabel, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                     ToolTip="{resources:Loc Probe_ModelTip}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="{resources:Loc Probe_NotesLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding UserNotes, UpdateSourceTrigger=PropertyChanged}" Padding="8,6" Height="52"
+                             AcceptsReturn="True" TextWrapping="Wrap" Margin="0,0,0,14"
+                             ToolTip="{resources:Loc Probe_NotesTip}"/>
+
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,12"/>
+
+                    <TextBlock Text="{resources:Loc Probe_BleListTitle}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Text="{resources:Loc Probe_BleListEmpty}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Visibility="{Binding HasBleCandidates, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                    <ListBox ItemsSource="{Binding BleCandidates}" SelectedItem="{Binding SelectedBleCandidate, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0" Margin="0,0,0,12"
+                             Visibility="{Binding HasBleCandidates, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Card" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Palette_1B2B3F}"/>
+                                                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Palette_007ACC}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" FontSize="11" VerticalAlignment="Center"
+                                               Foreground="{Binding IsConnected, Converter={StaticResource BoolToBrushConverter}}"
+                                               Text="{Binding IsConnected, Converter={StaticResource BoolToConnectionTextConverter}}"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        <TextBlock Text="{Binding FormattedAddress, StringFormat='MAC: {0}'}" FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock Text="{resources:Loc Probe_HidListTitle}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Text="{resources:Loc Probe_HidListEmpty}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                               Visibility="{Binding HasHidCandidates, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                    <ListBox ItemsSource="{Binding HidCandidates}" SelectedItem="{Binding SelectedHidCandidate, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0"
+                             Visibility="{Binding HasHidCandidates, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Card" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Palette_1B2B3F}"/>
+                                                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Palette_007ACC}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource SecondaryTextBrush}">
+                                        <Run Text="VID/PID "/><Run Text="{Binding VidPidLabel, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding CollectionsSummary, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+
+                <!-- Step 2: Bluetooth Probe -->
+                <StackPanel Visibility="{Binding IsProbeBluetoothStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <DockPanel Margin="0,0,0,14">
+                        <Button DockPanel.Dock="Right" Content="{resources:Loc Probe_RetryBle}" Command="{Binding RetryBleProbeCommand}" Padding="12,5"/>
+                        <TextBlock Text="{Binding BleStatusText}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{Binding BleStatusColorHex, Converter={StaticResource ThemeBrushConverter}}"/>
+                    </DockPanel>
+
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc Probe_Ble_Name}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding BleSummaryName}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{resources:Loc Probe_Ble_Address}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BleSummaryAddress}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="{resources:Loc Probe_Ble_PnpId}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BleSummaryPnpId}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="{resources:Loc Probe_Ble_Firmware}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BleSummaryFirmware}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="{resources:Loc Probe_Ble_Manufacturer}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding BleSummaryManufacturer}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="5" Grid.Column="0" Text="{resources:Loc Probe_Ble_ServiceCount}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding BleSummaryServiceCount}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4"/>
+
+                            <TextBlock Grid.Row="6" Grid.Column="0" Text="{resources:Loc Probe_Ble_Atvv}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4"/>
+                            <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding BleSummaryAtvv}" FontFamily="Consolas" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,4"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Step 3: Standard Buttons -->
+                <StackPanel Visibility="{Binding IsStandardButtonsStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="{resources:Loc Probe_Std_Intro}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                    <TextBlock Text="{Binding HidCaptureError}" Foreground="{DynamicResource Palette_FFB347}" FontSize="12" Margin="0,0,0,8"
+                               Visibility="{Binding HidCaptureError, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StandardProgressText}" FontWeight="SemiBold"
+                                   Foreground="{Binding AllStandardButtonsResolved, Converter={StaticResource BoolToBrushConverter}}"/>
+                        <TextBlock Text="{resources:Loc Probe_Std_Header}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    </DockPanel>
+
+                    <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="{resources:Loc Probe_MarkNoResponse}" Padding="10,5" Margin="0,0,6,0" Command="{Binding MarkActiveButtonNoResponseCommand}"/>
+                                <Button Content="{resources:Loc Probe_MarkNotPresent}" Padding="10,5" Margin="0,0,6,0" Command="{Binding MarkActiveButtonNotPresentCommand}"/>
+                                <Button Content="{resources:Loc Common_Clear}" Padding="10,5" Command="{Binding ClearActiveButtonCommand}"/>
+                            </StackPanel>
+                            <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"
+                                       Text="{Binding ActiveButtonCaptureDisplay}"/>
+                        </DockPanel>
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding StandardButtonItems}" Margin="0,0,0,12">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="4"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Margin="4" Padding="8,7" HorizontalContentAlignment="Stretch"
+                                        Command="{Binding DataContext.SelectButtonCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}"
+                                        Background="{Binding IsSelected, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=True}">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding StatusSymbol}" FontWeight="Bold" Margin="0,0,6,0"
+                                                       Foreground="{Binding StatusColorHex, Converter={StaticResource ThemeBrushConverter}}"/>
+                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding CompactBadge}" FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                                                   Visibility="{Binding HasCompactBadge, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Recent Events Box -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,12"
+                            Visibility="{Binding HasRecentEvents, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc Probe_RecentEvents}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4"/>
+                            <ItemsControl ItemsSource="{Binding RecentCapturedEventLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Optional BthPort ETW Recovery Card -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+                        <StackPanel>
+                            <Button Command="{Binding ToggleEtwRecoveryDisclosureCommand}" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="2">
+                                <TextBlock Text="{Binding EtwDisclosureHeader}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
+                            </Button>
+
+                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsEtwRecoveryExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{resources:Loc Probe_Etw_Body}"
+                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                <CheckBox Content="{resources:Loc Probe_Etw_Toggle}" IsChecked="{Binding EtwCaptureEnabled, Mode=TwoWay}"
+                                          Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+
+                                <TextBlock Text="{Binding EtwStatusDisplay}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{resources:Loc Probe_Etw_Redacted}"
+                                           FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Visibility="{Binding EtwRedactedObserved, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="{Binding EtwActionStatusMessage}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Visibility="{Binding EtwActionStatusMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                                <WrapPanel>
+                                    <Button Content="{resources:Loc Probe_Etw_ConfigRegistry}" Padding="10,4" Margin="0,0,8,4" Command="{Binding ConfigureBthPortRegistryCommand}"/>
+                                    <Button Content="{resources:Loc Probe_Etw_RestartBt}" Padding="10,4" Margin="0,0,8,4" Command="{Binding RestartBluetoothAdapterCommand}"/>
+                                    <Button Content="{resources:Loc Probe_Etw_RestartAdmin}" Padding="10,4" Margin="0,0,8,4" Command="{Binding RestartAsAdministratorCommand}"
+                                            Visibility="{Binding IsAdministrator, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                    <Button Content="{resources:Loc Probe_Etw_Refresh}" Padding="10,4" Margin="0,0,0,4" Command="{Binding RefreshEtwStatusCommand}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Step 4: Custom Buttons -->
+                <StackPanel Visibility="{Binding IsCustomButtonsStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel Visibility="{Binding HasCustomButtonItems, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,12">
+                        <TextBlock Text="{resources:Loc Probe_Custom_Recorded}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                        <ItemsControl ItemsSource="{Binding CustomButtonItems}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="3"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="4" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="8">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="✕" Padding="6,2" Background="Transparent" BorderThickness="0"
+                                                    Command="{Binding DataContext.RemoveCustomButtonCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Background="Transparent" BorderThickness="0" Padding="2" HorizontalContentAlignment="Left"
+                                                    Command="{Binding DataContext.SelectButtonCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                                    <TextBlock Text="{Binding CompactBadge}" FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Content="{resources:Loc Probe_Custom_Begin}" Padding="12,6" Command="{Binding BeginFreeformCaptureCommand}"
+                                Visibility="{Binding IsCapturingFreeformButton, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc Probe_Custom_Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc Probe_Custom_Desc}"
+                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12"
+                            Visibility="{Binding IsCapturingFreeformButton, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Clear}" Padding="10,4" Command="{Binding ClearFreeformCaptureCommand}"/>
+                                <TextBlock Text="{resources:Loc Probe_Custom_Prompt}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_88CCFF}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                    <Button Content="{resources:Loc Common_Save}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="14,6" Margin="0,0,6,0"
+                                            Command="{Binding CommitFreeformButtonCommand}" IsEnabled="{Binding CanSaveFreeformButton}"/>
+                                    <Button Content="{resources:Loc Common_Cancel}" Padding="12,6" Command="{Binding CancelFreeformCaptureCommand}"/>
+                                </StackPanel>
+                                <TextBox Text="{Binding FreeformButtonLabel, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                         ToolTip="{resources:Loc Probe_Custom_NameTip}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10"
+                            Visibility="{Binding HasRecentEvents, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc Probe_RecentEvents}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4"/>
+                            <ItemsControl ItemsSource="{Binding RecentCapturedEventLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Step 5: Voice Protocol -->
+                <StackPanel Visibility="{Binding IsCaptureVoiceStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="{resources:Loc Probe_Voice_Intro}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock Text="{resources:Loc Probe_Voice_Privacy}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+                    <!-- Test 1: Tap Mode -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Button Content="{resources:Loc Probe_Voice_StartTest}" Padding="12,5" Command="{Binding StartVoiceTestCommand}" CommandParameter="{x:Static diag:NewRemoteProbeVoiceTestMode.TapMode}"
+                                            Visibility="{Binding IsTapVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                    <Button Content="{resources:Loc Probe_Voice_StopTest}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="12,5" Command="{Binding StopVoiceTestCommand}"
+                                            Visibility="{Binding IsTapVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_TapTitle}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_TapDesc}"
+                                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding TapVoiceStatsText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                <TextBlock Text="{resources:Loc Probe_Voice_Listening}" FontSize="12" Foreground="{DynamicResource Palette_4DA6FF}"
+                                           Visibility="{Binding IsTapVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="{Binding TapVoiceResultText}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{Binding TapVoiceResultColorHex, Converter={StaticResource ThemeBrushConverter}}"
+                                           Visibility="{Binding IsTapVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Test 2: Hold Mode -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Button Content="{resources:Loc Probe_Voice_StartTest}" Padding="12,5" Command="{Binding StartVoiceTestCommand}" CommandParameter="{x:Static diag:NewRemoteProbeVoiceTestMode.HoldMode}"
+                                            Visibility="{Binding IsHoldVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                    <Button Content="{resources:Loc Probe_Voice_StopTest}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="12,5" Command="{Binding StopVoiceTestCommand}"
+                                            Visibility="{Binding IsHoldVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_HoldTitle}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_HoldDesc}"
+                                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding HoldVoiceStatsText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                <TextBlock Text="{resources:Loc Probe_Voice_Listening}" FontSize="12" Foreground="{DynamicResource Palette_4DA6FF}"
+                                           Visibility="{Binding IsHoldVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="{Binding HoldVoiceResultText}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{Binding HoldVoiceResultColorHex, Converter={StaticResource ThemeBrushConverter}}"
+                                           Visibility="{Binding IsHoldVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Test 3: Host Initiated MIC_OPEN -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Button Content="{resources:Loc Probe_Voice_StartTest}" Padding="12,5" Command="{Binding StartVoiceTestCommand}" CommandParameter="{x:Static diag:NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen}"
+                                            Visibility="{Binding IsHostOpenVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                    <Button Content="{resources:Loc Probe_Voice_StopTest}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="12,5" Command="{Binding StopVoiceTestCommand}"
+                                            Visibility="{Binding IsHostOpenVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_HostOpenTitle}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Voice_HostOpenDesc}"
+                                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding HostOpenVoiceStatsText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                <TextBlock Text="{resources:Loc Probe_Voice_ListeningHost}" FontSize="12" Foreground="{DynamicResource Palette_4DA6FF}"
+                                           Visibility="{Binding IsHostOpenVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="{Binding HostOpenVoiceResultText}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{Binding HostOpenVoiceResultColorHex, Converter={StaticResource ThemeBrushConverter}}"
+                                           Visibility="{Binding IsHostOpenVoiceActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Step 6: Review & Export -->
+                <StackPanel Visibility="{Binding IsReviewAndExportStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="{resources:Loc Probe_Export_Intro}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="{resources:Loc Probe_Export_Copy}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="14,7" Margin="0,0,8,0"
+                                Command="{Binding CopyLogCommand}"/>
+                        <Button Content="{resources:Loc Probe_Export_Save}" Padding="14,7" Margin="0,0,8,0"
+                                Command="{Binding SaveLogFileCommand}"/>
+                        <Button Content="{resources:Loc Probe_Export_OpenIssue}" Padding="14,7"
+                                Command="{Binding OpenGitHubIssueCommand}"/>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding ExportFeedback}" FontSize="12" Foreground="{DynamicResource Palette_44FF88}" Margin="0,0,0,8"
+                               Visibility="{Binding ExportFeedback, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                    <TextBox Text="{Binding RenderedReportText, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
+                             Height="350" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             Background="{DynamicResource Palette_111}" Foreground="{DynamicResource PrimaryTextBrush}" Padding="10"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Border Grid.Row="3" Padding="20,12" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,1,0,0">
+            <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Left" Content="{resources:Loc Common_Previous}" MinWidth="100" Padding="14,6" Command="{Binding PreviousStepCommand}"
+                        Visibility="{Binding CanGoBack, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                <Button DockPanel.Dock="Right" Content="{Binding NextButtonLabel}" MinWidth="120" Padding="14,6" Background="{DynamicResource Palette_007ACC}" Foreground="White"
+                        Command="{Binding NextStepCommand}" IsEnabled="{Binding CanProceed}"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding RemainingStandardHintText}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
+                           VerticalAlignment="Center" Margin="0,0,12,0"
+                           Visibility="{Binding ShowRemainingStandardHint, Converter={StaticResource BoolToVisibilityConverter}}"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

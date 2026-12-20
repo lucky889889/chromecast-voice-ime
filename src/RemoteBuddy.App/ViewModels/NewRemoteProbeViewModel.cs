@@ -1,0 +1,1567 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
+using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Protocols;
+
+namespace RemoteBuddy.App.ViewModels;
+
+public sealed partial class ProbeButtonItemViewModel : ObservableObject
+{
+    public NewRemoteProbeButtonRecord Record { get; }
+    public string Id => Record.Id;
+    public NewRemoteProbeButtonSlot? Slot => Record.Slot;
+    public string Title => Record.Slot is { } slot ? slot.GetDisplayName() : (Record.CustomLabel ?? Record.Id);
+    public bool IsStandard => Record.Slot.HasValue;
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusSymbol))]
+    [NotifyPropertyChangedFor(nameof(StatusColorHex))]
+    [NotifyPropertyChangedFor(nameof(CompactBadge))]
+    [NotifyPropertyChangedFor(nameof(HasCompactBadge))]
+    private NewRemoteProbeButtonStatus _status;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompactBadge))]
+    [NotifyPropertyChangedFor(nameof(HasCompactBadge))]
+    private int _eventRevision;
+
+    public string StatusSymbol => Status switch
+    {
+        NewRemoteProbeButtonStatus.Captured => "✓",
+        NewRemoteProbeButtonStatus.NoEvent => "!",
+        NewRemoteProbeButtonStatus.NotPresent => "−",
+        _ => "○"
+    };
+
+    public string StatusColorHex => Status switch
+    {
+        NewRemoteProbeButtonStatus.Captured => "#44FF88",
+        NewRemoteProbeButtonStatus.NoEvent => "#FFB347",
+        NewRemoteProbeButtonStatus.NotPresent => "#888888",
+        _ => "#AAAAAA"
+    };
+
+    public string CompactBadge
+    {
+        get
+        {
+            var firstReport = Record.HidEvents.FirstOrDefault(e => e.Kind == "report" && !string.IsNullOrEmpty(e.RawHex));
+            if (firstReport != null) return $"HID {firstReport.RawHex}";
+
+            var firstEtw = Record.EtwEvents.FirstOrDefault(e => !e.IsRedacted);
+            if (firstEtw != null) return firstEtw.CompactSummary;
+
+            var firstHidKey = Record.HidEvents.FirstOrDefault(e => e.Kind == "keyboard");
+            if (firstHidKey != null) return firstHidKey.CompactSummary;
+
+            var firstWinKey = Record.WindowsKeyEvents.FirstOrDefault();
+            if (firstWinKey != null) return firstWinKey.CompactSummary;
+
+            return Status switch
+            {
+                NewRemoteProbeButtonStatus.NotPresent => AppLocalization.Get("Probe_MarkNotPresent"),
+                NewRemoteProbeButtonStatus.NoEvent => AppLocalization.Get("Probe_MarkNoResponse"),
+                _ => string.Empty
+            };
+        }
+    }
+
+    public bool HasCompactBadge => !string.IsNullOrEmpty(CompactBadge);
+
+    public ProbeButtonItemViewModel(NewRemoteProbeButtonRecord record)
+    {
+        Record = record;
+        _status = record.Status;
+    }
+
+    public void SyncFromRecord()
+    {
+        Status = Record.Status;
+        EventRevision++;
+    }
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(CompactBadge));
+        OnPropertyChanged(nameof(HasCompactBadge));
+    }
+}
+
+public sealed partial class ProbeStepIndicatorViewModel : ObservableObject
+{
+    public NewRemoteProbeStep Step { get; }
+    public int Number => (int)Step + 1;
+    public string Title => Step.GetTitle();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BadgeText))]
+    [NotifyPropertyChangedFor(nameof(BadgeColorHex))]
+    [NotifyPropertyChangedFor(nameof(TitleColorHex))]
+    private bool _isCurrent;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BadgeText))]
+    [NotifyPropertyChangedFor(nameof(BadgeColorHex))]
+    [NotifyPropertyChangedFor(nameof(TitleColorHex))]
+    private bool _isCompleted;
+
+    public string BadgeText => IsCompleted ? "✓" : Number.ToString(CultureInfo.InvariantCulture);
+    public string BadgeColorHex => IsCurrent ? "#007ACC" : (IsCompleted ? "#00CC66" : "#666666");
+    public string TitleColorHex => IsCurrent ? "#FFFFFF" : "#AAAAAA";
+
+    public ProbeStepIndicatorViewModel(NewRemoteProbeStep step)
+    {
+        Step = step;
+    }
+
+    public void RefreshLocalization() => OnPropertyChanged(nameof(Title));
+}
+
+public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
+{
+    private const int MaxButtonEventsPerSlot = 20;
+    private const int MaxVoiceControlEvents = 80;
+    private const int MaxVoiceHidEvents = 40;
+    private const int MaxVoiceKeyEvents = 20;
+
+    private readonly INewRemoteProbeBackend _backend;
+    private readonly string _appVersion;
+    private readonly string _architecture;
+    private readonly Func<string, bool> _clipboardWriter;
+    private readonly Action<string> _openUrlAction;
+    private readonly Func<string, string, string?> _saveFileDialogAction;
+    private readonly long _sessionStartTickMs = Environment.TickCount64;
+
+    private long _buttonCaptureStartTickMs = Environment.TickCount64;
+    private long _voiceCaptureStartTickMs = Environment.TickCount64;
+    private nint _windowHandle;
+    private CancellationTokenSource? _bleProbeCts;
+    private string? _discoveredReportDescriptorHex;
+    private ushort? _atvvAudioAttributeHandle;
+    private bool _suppressEtwToggleHandler;
+    private bool _etwUsedInSession;
+    private bool _disposed;
+
+    public ObservableCollection<ProbeStepIndicatorViewModel> StepIndicators { get; } =
+        new(Enum.GetValues<NewRemoteProbeStep>().Select(s => new ProbeStepIndicatorViewModel(s)));
+
+    public ObservableCollection<NewRemoteProbeBleCandidate> BleCandidates { get; } = new();
+    public ObservableCollection<NewRemoteProbeHidCandidate> HidCandidates { get; } = new();
+    public ObservableCollection<ProbeButtonItemViewModel> StandardButtonItems { get; } = new();
+    public ObservableCollection<ProbeButtonItemViewModel> CustomButtonItems { get; } = new();
+    public ObservableCollection<string> RecentCapturedEventLines { get; } = new();
+
+    private readonly List<string> _probeLogLines = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    [NotifyPropertyChangedFor(nameof(NextButtonLabel))]
+    [NotifyPropertyChangedFor(nameof(IsSelectDeviceStep))]
+    [NotifyPropertyChangedFor(nameof(IsProbeBluetoothStep))]
+    [NotifyPropertyChangedFor(nameof(IsStandardButtonsStep))]
+    [NotifyPropertyChangedFor(nameof(IsCustomButtonsStep))]
+    [NotifyPropertyChangedFor(nameof(IsCaptureVoiceStep))]
+    [NotifyPropertyChangedFor(nameof(IsReviewAndExportStep))]
+    [NotifyPropertyChangedFor(nameof(ShouldInterceptWindowKeys))]
+    [NotifyPropertyChangedFor(nameof(ShowRemainingStandardHint))]
+    private NewRemoteProbeStep _currentStep = NewRemoteProbeStep.SelectDevice;
+
+    public bool IsSelectDeviceStep => CurrentStep == NewRemoteProbeStep.SelectDevice;
+    public bool IsProbeBluetoothStep => CurrentStep == NewRemoteProbeStep.ProbeBluetooth;
+    public bool IsStandardButtonsStep => CurrentStep == NewRemoteProbeStep.CaptureStandardButtons;
+    public bool IsCustomButtonsStep => CurrentStep == NewRemoteProbeStep.CaptureCustomButtons;
+    public bool IsCaptureVoiceStep => CurrentStep == NewRemoteProbeStep.CaptureVoice;
+    public bool IsReviewAndExportStep => CurrentStep == NewRemoteProbeStep.ReviewAndExport;
+    public bool ShouldInterceptWindowKeys =>
+        IsStandardButtonsStep || (IsCustomButtonsStep && IsCapturingFreeformButton) || (IsCaptureVoiceStep && ActiveVoiceTestMode != null);
+
+    [ObservableProperty]
+    private bool _isBluetoothAvailable;
+
+    [ObservableProperty]
+    private bool _isAdministrator;
+
+    [ObservableProperty]
+    private bool _isBthPortRegistryConfigured;
+
+    [ObservableProperty]
+    private string _userBrandName = string.Empty;
+
+    [ObservableProperty]
+    private string _userModelLabel = string.Empty;
+
+    [ObservableProperty]
+    private string _userNotes = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    private NewRemoteProbeBleCandidate? _selectedBleCandidate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    private NewRemoteProbeHidCandidate? _selectedHidCandidate;
+
+    [ObservableProperty]
+    private bool _isRefreshingDevices;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    [NotifyPropertyChangedFor(nameof(BleStatusText))]
+    [NotifyPropertyChangedFor(nameof(BleStatusColorHex))]
+    private bool _isProbingBluetooth;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BleStatusText))]
+    [NotifyPropertyChangedFor(nameof(BleStatusColorHex))]
+    private string? _bleProbeError;
+
+    [ObservableProperty]
+    private NewRemoteProbeDeviceMetadata _bleMetadata = new();
+
+    [ObservableProperty]
+    private IReadOnlyList<NewRemoteProbeGattService> _gattServices = [];
+
+    [ObservableProperty]
+    private NewRemoteProbeAtvvSummary _atvvSummary = new();
+
+    [ObservableProperty]
+    private string? _hidCaptureError;
+
+    [ObservableProperty]
+    private string _activeButtonId = NewRemoteProbeButtonSlot.Ok.GetLogId();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveButtonDisplayName))]
+    [NotifyPropertyChangedFor(nameof(ActiveButtonCaptureDisplay))]
+    [NotifyPropertyChangedFor(nameof(ActiveButtonIsStandard))]
+    private ProbeButtonItemViewModel? _activeButtonItem;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompletedStandardButtonCount))]
+    [NotifyPropertyChangedFor(nameof(RemainingStandardButtonCount))]
+    [NotifyPropertyChangedFor(nameof(AllStandardButtonsResolved))]
+    [NotifyPropertyChangedFor(nameof(StandardProgressText))]
+    [NotifyPropertyChangedFor(nameof(RemainingStandardHintText))]
+    [NotifyPropertyChangedFor(nameof(ShowRemainingStandardHint))]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    [NotifyPropertyChangedFor(nameof(NoResponseStandardButtonCount))]
+    [NotifyPropertyChangedFor(nameof(ShouldSuggestEtwRecovery))]
+    [NotifyPropertyChangedFor(nameof(EtwDisclosureHeader))]
+    private int _standardResolutionRevision;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    [NotifyPropertyChangedFor(nameof(CanSaveFreeformButton))]
+    [NotifyPropertyChangedFor(nameof(ShouldInterceptWindowKeys))]
+    private bool _isCapturingFreeformButton;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    [NotifyPropertyChangedFor(nameof(CanSaveFreeformButton))]
+    private string _freeformButtonLabel = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceed))]
+    private int _freeformEventCount;
+
+    private readonly List<NewRemoteProbeHidEventSample> _freeformHidEvents = [];
+    private readonly List<NewRemoteProbeWindowsKeyEvent> _freeformWinKeyEvents = [];
+    private readonly List<NewRemoteProbeEtwEvent> _freeformEtwEvents = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShouldSuggestEtwRecovery))]
+    [NotifyPropertyChangedFor(nameof(EtwDisclosureHeader))]
+    private bool _etwCaptureEnabled;
+
+    [ObservableProperty]
+    private bool _isEtwRecoveryExpanded;
+
+    [ObservableProperty]
+    private bool _etwRedactedObserved;
+
+    [ObservableProperty]
+    private ushort? _etwBoundAclHandle;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EtwStatusDisplay))]
+    private string _etwStatusText = AppLocalization.Get("Probe_Etw_Disabled");
+
+    private enum EtwStatusKind { Disabled, Starting, Running, Error }
+    private EtwStatusKind _etwStatusKind = EtwStatusKind.Disabled;
+    private string? _etwStatusCustomError;
+
+    [ObservableProperty]
+    private string _etwActionStatusMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _isRestartingBluetoothAdapter;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTapVoiceActive))]
+    [NotifyPropertyChangedFor(nameof(IsHoldVoiceActive))]
+    [NotifyPropertyChangedFor(nameof(IsHostOpenVoiceActive))]
+    [NotifyPropertyChangedFor(nameof(ShouldInterceptWindowKeys))]
+    private NewRemoteProbeVoiceTestMode? _activeVoiceTestMode;
+
+    public bool IsTapVoiceActive => ActiveVoiceTestMode == NewRemoteProbeVoiceTestMode.TapMode;
+    public bool IsHoldVoiceActive => ActiveVoiceTestMode == NewRemoteProbeVoiceTestMode.HoldMode;
+    public bool IsHostOpenVoiceActive => ActiveVoiceTestMode == NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen;
+
+    public NewRemoteProbeVoiceModeAttempt TapVoiceAttempt { get; private set; } = new(NewRemoteProbeVoiceTestMode.TapMode);
+    public NewRemoteProbeVoiceModeAttempt HoldVoiceAttempt { get; private set; } = new(NewRemoteProbeVoiceTestMode.HoldMode);
+    public NewRemoteProbeVoiceModeAttempt HostInitiatedVoiceAttempt { get; private set; } = new(NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TapVoiceResultText))]
+    [NotifyPropertyChangedFor(nameof(TapVoiceResultColorHex))]
+    [NotifyPropertyChangedFor(nameof(TapVoiceStatsText))]
+    [NotifyPropertyChangedFor(nameof(HoldVoiceResultText))]
+    [NotifyPropertyChangedFor(nameof(HoldVoiceResultColorHex))]
+    [NotifyPropertyChangedFor(nameof(HoldVoiceStatsText))]
+    [NotifyPropertyChangedFor(nameof(HostOpenVoiceResultText))]
+    [NotifyPropertyChangedFor(nameof(HostOpenVoiceResultColorHex))]
+    [NotifyPropertyChangedFor(nameof(HostOpenVoiceStatsText))]
+    private int _voiceUiRevision;
+
+    [ObservableProperty]
+    private string _renderedReportText = string.Empty;
+
+    [ObservableProperty]
+    private string _exportFeedback = string.Empty;
+
+    [ObservableProperty]
+    private bool _didCopyReport;
+
+    public event Action? RequestClose;
+
+    public NewRemoteProbeViewModel(
+        INewRemoteProbeBackend backend,
+        string appVersion,
+        string architecture,
+        Func<string, bool>? clipboardWriter = null,
+        Action<string>? openUrlAction = null,
+        Func<string, string, string?>? saveFileDialogAction = null)
+    {
+        _backend = backend;
+        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? "unknown" : appVersion;
+        _architecture = string.IsNullOrWhiteSpace(architecture) ? "unknown" : architecture;
+        _clipboardWriter = clipboardWriter ?? DefaultWriteClipboard;
+        _openUrlAction = openUrlAction ?? AppLinks.OpenExternalUrl;
+        _saveFileDialogAction = saveFileDialogAction ?? DefaultSaveFileDialog;
+
+        foreach (var slot in Enum.GetValues<NewRemoteProbeButtonSlot>())
+        {
+            var item = new ProbeButtonItemViewModel(new NewRemoteProbeButtonRecord(slot));
+            StandardButtonItems.Add(item);
+        }
+        SelectButtonItem(StandardButtonItems[0]);
+        UpdateStepIndicators();
+        IsAdministrator = _backend.IsAdministrator;
+        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
+        AppLocalization.LanguageChanged += OnAppLanguageChanged;
+    }
+
+    private void OnAppLanguageChanged() => RunOnUi(() =>
+    {
+        if (!_disposed) RefreshLocalization();
+    });
+
+    internal void RefreshLocalization()
+    {
+        foreach (var indicator in StepIndicators)
+            indicator.RefreshLocalization();
+        foreach (var item in StandardButtonItems)
+            item.RefreshLocalization();
+        foreach (var item in CustomButtonItems)
+            item.RefreshLocalization();
+
+        EtwStatusText = _etwStatusKind switch
+        {
+            EtwStatusKind.Starting => AppLocalization.Get("Probe_Etw_Starting"),
+            EtwStatusKind.Running => EtwBoundAclHandle is { } handle
+                ? AppLocalization.Format("Probe_Etw_RunningBound", handle)
+                : AppLocalization.Get("Probe_Etw_RunningWaiting"),
+            EtwStatusKind.Error => _etwStatusCustomError ?? AppLocalization.Get("Probe_Etw_Failed"),
+            _ => AppLocalization.Get("Probe_Etw_Disabled")
+        };
+
+        OnPropertyChanged(nameof(StandardProgressText));
+        OnPropertyChanged(nameof(RemainingStandardHintText));
+        OnPropertyChanged(nameof(ActiveButtonDisplayName));
+        OnPropertyChanged(nameof(ActiveButtonCaptureDisplay));
+        OnPropertyChanged(nameof(EtwStatusDisplay));
+        OnPropertyChanged(nameof(EtwDisclosureHeader));
+        OnPropertyChanged(nameof(BleStatusText));
+        OnPropertyChanged(nameof(BleSummaryAtvv));
+        OnPropertyChanged(nameof(NextButtonLabel));
+        VoiceUiRevision++;
+    }
+
+    public bool HasBleCandidates => BleCandidates.Count > 0;
+    public bool HasHidCandidates => HidCandidates.Count > 0;
+    public bool HasCustomButtonItems => CustomButtonItems.Count > 0;
+    public bool HasRecentEvents => RecentCapturedEventLines.Count > 0;
+
+    public int CompletedStandardButtonCount => StandardButtonItems.Count(b => b.Status != NewRemoteProbeButtonStatus.Pending);
+    public int RemainingStandardButtonCount => StandardButtonItems.Count - CompletedStandardButtonCount;
+    public bool AllStandardButtonsResolved => StandardButtonItems.Count > 0 && RemainingStandardButtonCount == 0;
+    public int NoResponseStandardButtonCount => StandardButtonItems.Count(b => b.Status == NewRemoteProbeButtonStatus.NoEvent);
+    public bool ShouldSuggestEtwRecovery => NoResponseStandardButtonCount > 0 && !EtwCaptureEnabled;
+    public bool ShowRemainingStandardHint => IsStandardButtonsStep && !AllStandardButtonsResolved;
+
+    public string StandardProgressText => AppLocalization.Format("Probe_Progress", CompletedStandardButtonCount, StandardButtonItems.Count);
+    public string RemainingStandardHintText => AppLocalization.Format("Probe_RemainingHint", RemainingStandardButtonCount);
+    public string ActiveButtonDisplayName => ActiveButtonItem?.Title ?? string.Empty;
+    public string ActiveButtonCaptureDisplay => AppLocalization.Format("Probe_ActiveButtonFormat", ActiveButtonDisplayName);
+    public string EtwStatusDisplay => AppLocalization.Format("Probe_Etw_StatusFormat", EtwStatusText);
+    public bool ActiveButtonIsStandard => ActiveButtonItem?.IsStandard == true;
+
+    public bool HasUnsavedFreeformDraft =>
+        IsCapturingFreeformButton &&
+        (!string.IsNullOrWhiteSpace(FreeformButtonLabel) ||
+         _freeformHidEvents.Count > 0 ||
+         _freeformWinKeyEvents.Count > 0 ||
+         _freeformEtwEvents.Count > 0);
+
+    public bool CanSaveFreeformButton =>
+        IsCapturingFreeformButton && !string.IsNullOrWhiteSpace(FreeformButtonLabel);
+
+    public string EtwDisclosureHeader => AppLocalization.Get(
+        ShouldSuggestEtwRecovery ? "Probe_EtwDisclosure_Suggested" : "Probe_EtwDisclosure_Default");
+
+    public string BleStatusText => IsProbingBluetooth
+        ? AppLocalization.Get("Probe_BleStatus_Probing")
+        : (BleProbeError == null
+            ? AppLocalization.Get("Probe_BleStatus_Done")
+            : AppLocalization.Format("Probe_BleStatus_Error", BleProbeError));
+
+    public string BleStatusColorHex => IsProbingBluetooth
+        ? "#88CCFF"
+        : (BleProbeError == null ? "#44FF88" : "#FFB347");
+
+    public string BleSummaryName => BleMetadata.BleName ?? "-";
+    public string BleSummaryAddress => BleMetadata.BluetoothAddress != 0
+        ? NewRemoteProbeBleCandidate.FormatBluetoothAddress(BleMetadata.BluetoothAddress)
+        : "-";
+    public string BleSummaryPnpId => !string.IsNullOrEmpty(BleMetadata.PnpVid) && !string.IsNullOrEmpty(BleMetadata.PnpPid)
+        ? $"{BleMetadata.PnpVid}:{BleMetadata.PnpPid}"
+        : (BleMetadata.PnpIdRawHex ?? "-");
+    public string BleSummaryFirmware => BleMetadata.FirmwareRevision ?? "-";
+    public string BleSummaryManufacturer => BleMetadata.ManufacturerName ?? "-";
+    public string BleSummaryServiceCount => GattServices.Count.ToString(CultureInfo.InvariantCulture);
+    public string BleSummaryAtvv => AtvvSummary.ServiceDetected
+        ? (!string.IsNullOrEmpty(AtvvSummary.ParsedVersion)
+            ? $"ATVV {AtvvSummary.ParsedVersion} ({AtvvSummary.ParsedSampleRateHz ?? 0} Hz · interaction={AtvvSummary.ParsedInteractionHex ?? "?"})"
+            : AppLocalization.Get("Probe_Ble_AtvvDetected"))
+        : AppLocalization.Get("Probe_Ble_AtvvNotDetected");
+
+    public string TapVoiceResultText => FormatVoiceResult(TapVoiceAttempt.Result);
+    public string TapVoiceResultColorHex => FormatVoiceResultColor(TapVoiceAttempt.Result);
+    public string TapVoiceStatsText => FormatVoiceStats(TapVoiceAttempt);
+
+    public string HoldVoiceResultText => FormatVoiceResult(HoldVoiceAttempt.Result);
+    public string HoldVoiceResultColorHex => FormatVoiceResultColor(HoldVoiceAttempt.Result);
+    public string HoldVoiceStatsText => FormatVoiceStats(HoldVoiceAttempt);
+
+    public string HostOpenVoiceResultText => FormatVoiceResult(HostInitiatedVoiceAttempt.Result);
+    public string HostOpenVoiceResultColorHex => FormatVoiceResultColor(HostInitiatedVoiceAttempt.Result);
+    public string HostOpenVoiceStatsText => FormatVoiceStats(HostInitiatedVoiceAttempt);
+
+    public bool CanGoBack => CurrentStep != NewRemoteProbeStep.SelectDevice;
+
+    public bool CanProceed => CurrentStep switch
+    {
+        NewRemoteProbeStep.SelectDevice => SelectedBleCandidate != null || SelectedHidCandidate != null,
+        NewRemoteProbeStep.ProbeBluetooth => !IsProbingBluetooth,
+        NewRemoteProbeStep.CaptureStandardButtons => AllStandardButtonsResolved,
+        NewRemoteProbeStep.CaptureCustomButtons => !HasUnsavedFreeformDraft,
+        NewRemoteProbeStep.CaptureVoice => true,
+        NewRemoteProbeStep.ReviewAndExport => true,
+        _ => false
+    };
+
+    public string NextButtonLabel => CurrentStep switch
+    {
+        NewRemoteProbeStep.CaptureVoice => AppLocalization.Get("Probe_Next_Generate"),
+        NewRemoteProbeStep.ReviewAndExport => AppLocalization.Get("Common_Done"),
+        _ => AppLocalization.Get("Common_Continue")
+    };
+
+    partial void OnSelectedBleCandidateChanged(NewRemoteProbeBleCandidate? value)
+    {
+        if (value != null && SelectedHidCandidate == null)
+        {
+            var match = NewRemoteProbeCandidateMatcher.BestHidMatch(value, HidCandidates.ToList());
+            if (match != null)
+            {
+                SelectedHidCandidate = match;
+            }
+        }
+    }
+
+    partial void OnCurrentStepChanged(NewRemoteProbeStep value)
+    {
+        UpdateStepIndicators();
+        RefreshRecentEventsPreview();
+    }
+
+    partial void OnEtwCaptureEnabledChanged(bool value)
+    {
+        if (_suppressEtwToggleHandler) return;
+        if (value)
+        {
+            _ = StartEtwCaptureInternalAsync();
+        }
+        else
+        {
+            StopEtwCaptureInternal();
+        }
+    }
+
+    public void AttachWindowHandle(nint hwnd)
+    {
+        _windowHandle = hwnd;
+    }
+
+    public async Task StartSessionAsync()
+    {
+        await RefreshDevicesAsync();
+    }
+
+    [RelayCommand]
+    public async Task RefreshDevicesAsync()
+    {
+        if (IsRefreshingDevices) return;
+        IsRefreshingDevices = true;
+        try
+        {
+            IsBluetoothAvailable = await _backend.IsBluetoothAvailableAsync();
+            IsAdministrator = _backend.IsAdministrator;
+            IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
+
+            var bleList = await _backend.DiscoverBleCandidatesAsync();
+            var prevBleId = SelectedBleCandidate?.Id;
+            BleCandidates.Clear();
+            foreach (var c in bleList) BleCandidates.Add(c);
+            OnPropertyChanged(nameof(HasBleCandidates));
+
+            if (prevBleId != null)
+            {
+                SelectedBleCandidate = BleCandidates.FirstOrDefault(c => c.Id == prevBleId);
+            }
+            if (SelectedBleCandidate == null && BleCandidates.Count == 1)
+            {
+                SelectedBleCandidate = BleCandidates[0];
+            }
+
+            var hidList = _backend.DiscoverHidCandidates();
+            var prevHidId = SelectedHidCandidate?.Id;
+            HidCandidates.Clear();
+            foreach (var h in hidList) HidCandidates.Add(h);
+            OnPropertyChanged(nameof(HasHidCandidates));
+
+            if (prevHidId != null)
+            {
+                SelectedHidCandidate = HidCandidates.FirstOrDefault(h => h.Id == prevHidId);
+            }
+            if (SelectedHidCandidate == null && SelectedBleCandidate != null)
+            {
+                SelectedHidCandidate = NewRemoteProbeCandidateMatcher.BestHidMatch(SelectedBleCandidate, hidList);
+            }
+            if (SelectedHidCandidate == null && HidCandidates.Count == 1)
+            {
+                SelectedHidCandidate = HidCandidates[0];
+            }
+        }
+        finally
+        {
+            IsRefreshingDevices = false;
+        }
+    }
+
+    [RelayCommand]
+    public void OpenBluetoothSettings() => _backend.OpenBluetoothSettings();
+
+    [RelayCommand]
+    public async Task NextStepAsync()
+    {
+        if (!CanProceed) return;
+
+        switch (CurrentStep)
+        {
+            case NewRemoteProbeStep.SelectDevice:
+                CurrentStep = NewRemoteProbeStep.ProbeBluetooth;
+                await RunBluetoothProbeAsync();
+                break;
+
+            case NewRemoteProbeStep.ProbeBluetooth:
+                _bleProbeCts?.Cancel();
+                IsProbingBluetooth = false;
+                _buttonCaptureStartTickMs = Environment.TickCount64;
+                CurrentStep = NewRemoteProbeStep.CaptureStandardButtons;
+                await StartHidCaptureInternalAsync();
+                break;
+
+            case NewRemoteProbeStep.CaptureStandardButtons:
+                CancelFreeformCapture();
+                _buttonCaptureStartTickMs = Environment.TickCount64;
+                CurrentStep = NewRemoteProbeStep.CaptureCustomButtons;
+                if (SelectedHidCandidate != null)
+                {
+                    await EnsureHidCaptureActiveAsync();
+                }
+                break;
+
+            case NewRemoteProbeStep.CaptureCustomButtons:
+                CancelFreeformCapture();
+                StopEtwCaptureInternal();
+                CurrentStep = NewRemoteProbeStep.CaptureVoice;
+                if (SelectedHidCandidate != null)
+                {
+                    await EnsureHidCaptureActiveAsync();
+                }
+                break;
+
+            case NewRemoteProbeStep.CaptureVoice:
+                await StopVoiceTestAsync();
+                StopEtwCaptureInternal();
+                _backend.StopHidCapture(_windowHandle);
+                _hidCaptureStarted = false;
+                RebuildRenderedReport();
+                CurrentStep = NewRemoteProbeStep.ReviewAndExport;
+                break;
+
+            case NewRemoteProbeStep.ReviewAndExport:
+                StopAll();
+                RequestClose?.Invoke();
+                break;
+        }
+    }
+
+    [RelayCommand]
+    public async Task PreviousStepAsync()
+    {
+        switch (CurrentStep)
+        {
+            case NewRemoteProbeStep.SelectDevice:
+                break;
+
+            case NewRemoteProbeStep.ProbeBluetooth:
+                _bleProbeCts?.Cancel();
+                IsProbingBluetooth = false;
+                CurrentStep = NewRemoteProbeStep.SelectDevice;
+                break;
+
+            case NewRemoteProbeStep.CaptureStandardButtons:
+                StopEtwCaptureInternal();
+                _backend.StopHidCapture(_windowHandle);
+                _hidCaptureStarted = false;
+                CurrentStep = NewRemoteProbeStep.ProbeBluetooth;
+                break;
+
+            case NewRemoteProbeStep.CaptureCustomButtons:
+                CancelFreeformCapture();
+                _buttonCaptureStartTickMs = Environment.TickCount64;
+                CurrentStep = NewRemoteProbeStep.CaptureStandardButtons;
+                await EnsureHidCaptureActiveAsync();
+                break;
+
+            case NewRemoteProbeStep.CaptureVoice:
+                await StopVoiceTestAsync();
+                _buttonCaptureStartTickMs = Environment.TickCount64;
+                CurrentStep = NewRemoteProbeStep.CaptureCustomButtons;
+                await EnsureHidCaptureActiveAsync();
+                break;
+
+            case NewRemoteProbeStep.ReviewAndExport:
+                CurrentStep = NewRemoteProbeStep.CaptureVoice;
+                await EnsureHidCaptureActiveAsync();
+                break;
+        }
+    }
+
+    [RelayCommand]
+    public async Task RetryBleProbeAsync()
+    {
+        if (IsProbingBluetooth) return;
+        await RunBluetoothProbeAsync();
+    }
+
+    private async Task RunBluetoothProbeAsync()
+    {
+        _bleProbeCts?.Cancel();
+        _bleProbeCts?.Dispose();
+        _bleProbeCts = new CancellationTokenSource();
+        var ct = _bleProbeCts.Token;
+
+        BleProbeError = null;
+        BleMetadata = new NewRemoteProbeDeviceMetadata();
+        GattServices = [];
+        AtvvSummary = new NewRemoteProbeAtvvSummary();
+        _discoveredReportDescriptorHex = null;
+        _atvvAudioAttributeHandle = null;
+        _etwUsedInSession = false;
+        EtwBoundAclHandle = null;
+        EtwRedactedObserved = false;
+
+        if (SelectedBleCandidate == null)
+        {
+            Log("BLE probe skipped: no BLE candidate selected");
+            NotifyBleSummaryChanged();
+            return;
+        }
+
+        IsProbingBluetooth = true;
+        try
+        {
+            var result = await _backend.ProbeBluetoothAsync(SelectedBleCandidate, Log, ct);
+            BleMetadata = result.Metadata;
+            GattServices = result.GattServices;
+            AtvvSummary = result.AtvvSummary;
+            _discoveredReportDescriptorHex = result.ReportDescriptorHex;
+            _atvvAudioAttributeHandle = result.AtvvAudioAttributeHandle;
+            if (!result.Success)
+            {
+                BleProbeError = result.ErrorMessage ?? AppLocalization.Get("Probe_Ble_Failed");
+            }
+            else if (!string.IsNullOrEmpty(result.ErrorMessage))
+            {
+                BleProbeError = result.ErrorMessage;
+            }
+            NotifyBleSummaryChanged();
+        }
+        catch (OperationCanceledException)
+        {
+            Log("BLE probe cancelled");
+        }
+        catch (Exception ex)
+        {
+            BleProbeError = ex.Message;
+            Log($"BLE probe exception error={ex.Message}");
+        }
+        finally
+        {
+            IsProbingBluetooth = false;
+            NotifyBleSummaryChanged();
+        }
+    }
+
+    private void NotifyBleSummaryChanged()
+    {
+        OnPropertyChanged(nameof(BleSummaryName));
+        OnPropertyChanged(nameof(BleSummaryAddress));
+        OnPropertyChanged(nameof(BleSummaryPnpId));
+        OnPropertyChanged(nameof(BleSummaryFirmware));
+        OnPropertyChanged(nameof(BleSummaryManufacturer));
+        OnPropertyChanged(nameof(BleSummaryServiceCount));
+        OnPropertyChanged(nameof(BleSummaryAtvv));
+    }
+
+    private bool _hidCaptureStarted;
+
+    private async Task StartHidCaptureInternalAsync()
+    {
+        HidCaptureError = null;
+        _hidCaptureStarted = false;
+        if (SelectedHidCandidate == null)
+        {
+            HidCaptureError = AppLocalization.Get("Probe_Hid_NoneSelected");
+            Log("HID capture skipped: no HID candidate selected");
+            return;
+        }
+
+        var (started, error) = await _backend.StartHidCaptureAsync(
+            SelectedHidCandidate,
+            _windowHandle,
+            sample => RunOnUi(() => HandleHidSample(sample)),
+            Log);
+        _hidCaptureStarted = started;
+        if (!started)
+        {
+            HidCaptureError = error ?? AppLocalization.Get("Probe_Hid_OpenFailed");
+        }
+    }
+
+    private async Task EnsureHidCaptureActiveAsync()
+    {
+        if (SelectedHidCandidate != null && !_hidCaptureStarted)
+        {
+            await StartHidCaptureInternalAsync();
+        }
+    }
+
+    public void ProcessRawInput(nint lParam)
+    {
+        if (IsStandardButtonsStep || IsCustomButtonsStep || (IsCaptureVoiceStep && ActiveVoiceTestMode != null))
+        {
+            _backend.ProcessRawInput(lParam);
+        }
+    }
+
+    internal void HandleHidSample(NewRemoteProbeHidEventSample sample)
+    {
+        if (CurrentStep == NewRemoteProbeStep.CaptureVoice && ActiveVoiceTestMode is { } voiceMode)
+        {
+            var voiceAttempt = GetVoiceAttempt(voiceMode);
+            if (voiceAttempt.HidEvents.Count < MaxVoiceHidEvents)
+            {
+                voiceAttempt.HidEvents.Add(sample);
+                VoiceUiRevision++;
+            }
+            return;
+        }
+
+        if (!IsStandardButtonsStep && !IsCustomButtonsStep) return;
+
+        if (IsCustomButtonsStep)
+        {
+            if (IsCapturingFreeformButton && _freeformHidEvents.Count < MaxButtonEventsPerSlot)
+            {
+                _freeformHidEvents.Add(sample);
+                FreeformEventCount++;
+                RefreshRecentEventsPreview();
+            }
+            return;
+        }
+
+        if (ActiveButtonItem is { IsStandard: true } item)
+        {
+            if (item.Record.HidEvents.Count < MaxButtonEventsPerSlot)
+            {
+                item.Record.HidEvents.Add(sample);
+                if (sample.ShouldMarkButtonCaptured)
+                {
+                    item.Record.Status = NewRemoteProbeButtonStatus.Captured;
+                }
+                item.SyncFromRecord();
+                StandardResolutionRevision++;
+                RefreshRecentEventsPreview();
+            }
+        }
+    }
+
+    internal void HandleWindowsKeyEvent(NewRemoteProbeWindowsKeyEvent keyEvent)
+    {
+        if (CurrentStep == NewRemoteProbeStep.CaptureVoice && ActiveVoiceTestMode is { } voiceMode)
+        {
+            var attempt = GetVoiceAttempt(voiceMode);
+            if (attempt.WindowsKeyEvents.Count < MaxVoiceKeyEvents)
+            {
+                attempt.WindowsKeyEvents.Add(keyEvent);
+                VoiceUiRevision++;
+            }
+            return;
+        }
+
+        if (IsCustomButtonsStep)
+        {
+            if (IsCapturingFreeformButton && _freeformWinKeyEvents.Count < MaxButtonEventsPerSlot)
+            {
+                _freeformWinKeyEvents.Add(keyEvent);
+                FreeformEventCount++;
+                RefreshRecentEventsPreview();
+            }
+            return;
+        }
+
+        if (IsStandardButtonsStep && ActiveButtonItem is { IsStandard: true } item)
+        {
+            if (item.Record.WindowsKeyEvents.Count < MaxButtonEventsPerSlot)
+            {
+                item.Record.WindowsKeyEvents.Add(keyEvent);
+                if (keyEvent.Kind != "keyUp" || item.Record.WindowsKeyEvents.Count == 1)
+                {
+                    item.Record.Status = NewRemoteProbeButtonStatus.Captured;
+                }
+                item.SyncFromRecord();
+                StandardResolutionRevision++;
+                RefreshRecentEventsPreview();
+            }
+        }
+    }
+
+    public void HandlePreviewKey(Key key, Key systemKey, ModifierKeys modifiers, bool isDown)
+    {
+        if (!ShouldInterceptWindowKeys) return;
+        Key effectiveKey = key == Key.System ? systemKey : key;
+        int vk = KeyInterop.VirtualKeyFromKey(effectiveKey);
+        int elapsed = ElapsedSince(IsCaptureVoiceStep ? _voiceCaptureStartTickMs : _buttonCaptureStartTickMs);
+        string? mods = modifiers == ModifierKeys.None ? null : modifiers.ToString();
+        HandleWindowsKeyEvent(new NewRemoteProbeWindowsKeyEvent(
+            ElapsedMilliseconds: elapsed,
+            Kind: isDown ? "keyDown" : "keyUp",
+            VirtualKey: vk,
+            KeyName: effectiveKey.ToString(),
+            Modifiers: mods));
+    }
+
+    public bool HandleAppCommand(int appCommandId)
+    {
+        if (!ShouldInterceptWindowKeys) return false;
+        int elapsed = ElapsedSince(IsCaptureVoiceStep ? _voiceCaptureStartTickMs : _buttonCaptureStartTickMs);
+        HandleWindowsKeyEvent(new NewRemoteProbeWindowsKeyEvent(
+            ElapsedMilliseconds: elapsed,
+            Kind: "appCommand",
+            KeyName: DescribeAppCommand(appCommandId),
+            AppCommandId: appCommandId));
+        return true;
+    }
+
+    internal void HandleEtwEvent(NewRemoteProbeEtwEvent evt)
+    {
+        if (!IsStandardButtonsStep && !IsCustomButtonsStep) return;
+        if (evt.IsRedacted) EtwRedactedObserved = true;
+
+        if (IsCustomButtonsStep)
+        {
+            if (IsCapturingFreeformButton && _freeformEtwEvents.Count < MaxButtonEventsPerSlot)
+            {
+                _freeformEtwEvents.Add(evt);
+                FreeformEventCount++;
+                RefreshRecentEventsPreview();
+            }
+            return;
+        }
+
+        if (ActiveButtonItem is { IsStandard: true } item)
+        {
+            if (item.Record.EtwEvents.Count < MaxButtonEventsPerSlot)
+            {
+                item.Record.EtwEvents.Add(evt);
+                if (evt.ShouldMarkButtonCaptured)
+                {
+                    item.Record.Status = NewRemoteProbeButtonStatus.Captured;
+                }
+                item.SyncFromRecord();
+                StandardResolutionRevision++;
+                RefreshRecentEventsPreview();
+            }
+        }
+    }
+
+    [RelayCommand]
+    public void SelectButton(ProbeButtonItemViewModel? item)
+    {
+        if (item == null) return;
+        CancelFreeformCapture();
+        SelectButtonItem(item);
+    }
+
+    private void SelectButtonItem(ProbeButtonItemViewModel item)
+    {
+        foreach (var b in StandardButtonItems) b.IsSelected = ReferenceEquals(b, item);
+        foreach (var b in CustomButtonItems) b.IsSelected = ReferenceEquals(b, item);
+        ActiveButtonItem = item;
+        ActiveButtonId = item.Id;
+        _buttonCaptureStartTickMs = Environment.TickCount64;
+        RefreshRecentEventsPreview();
+    }
+
+    [RelayCommand]
+    public void MarkActiveButtonNoResponse()
+    {
+        if (ActiveButtonItem is not { IsStandard: true } item) return;
+        item.Record.Status = NewRemoteProbeButtonStatus.NoEvent;
+        item.SyncFromRecord();
+        Log($"BUTTON id={item.Record.LogIdentifier} marked=no_hid_event");
+        StandardResolutionRevision++;
+        if (NoResponseStandardButtonCount > 0 && !EtwCaptureEnabled)
+        {
+            IsEtwRecoveryExpanded = true;
+        }
+        AdvanceToNextPendingStandardButton();
+    }
+
+    [RelayCommand]
+    public void MarkActiveButtonNotPresent()
+    {
+        if (ActiveButtonItem is not { IsStandard: true } item) return;
+        item.Record.Status = NewRemoteProbeButtonStatus.NotPresent;
+        item.SyncFromRecord();
+        Log($"BUTTON id={item.Record.LogIdentifier} marked=not_present");
+        StandardResolutionRevision++;
+        AdvanceToNextPendingStandardButton();
+    }
+
+    [RelayCommand]
+    public void ClearActiveButton()
+    {
+        if (ActiveButtonItem is not { } item) return;
+        item.Record.Status = NewRemoteProbeButtonStatus.Pending;
+        item.Record.HidEvents.Clear();
+        item.Record.WindowsKeyEvents.Clear();
+        item.Record.EtwEvents.Clear();
+        item.SyncFromRecord();
+        _buttonCaptureStartTickMs = Environment.TickCount64;
+        StandardResolutionRevision++;
+        RefreshRecentEventsPreview();
+    }
+
+    private void AdvanceToNextPendingStandardButton()
+    {
+        if (StandardButtonItems.Count == 0) return;
+        int currentIndex = -1;
+        for (int i = 0; i < StandardButtonItems.Count; i++)
+        {
+            if (StandardButtonItems[i].Id == ActiveButtonId)
+            {
+                currentIndex = i;
+                break;
+            }
+        }
+        for (int offset = 1; offset <= StandardButtonItems.Count; offset++)
+        {
+            var candidate = StandardButtonItems[(currentIndex + offset) % StandardButtonItems.Count];
+            if (candidate.Status == NewRemoteProbeButtonStatus.Pending)
+            {
+                SelectButtonItem(candidate);
+                return;
+            }
+        }
+    }
+
+    [RelayCommand]
+    public void BeginFreeformCapture()
+    {
+        IsCapturingFreeformButton = true;
+        FreeformButtonLabel = string.Empty;
+        _freeformHidEvents.Clear();
+        _freeformWinKeyEvents.Clear();
+        _freeformEtwEvents.Clear();
+        FreeformEventCount = 0;
+        _buttonCaptureStartTickMs = Environment.TickCount64;
+        RefreshRecentEventsPreview();
+    }
+
+    [RelayCommand]
+    public void ClearFreeformCapture()
+    {
+        _freeformHidEvents.Clear();
+        _freeformWinKeyEvents.Clear();
+        _freeformEtwEvents.Clear();
+        FreeformEventCount = 0;
+        _buttonCaptureStartTickMs = Environment.TickCount64;
+        RefreshRecentEventsPreview();
+    }
+
+    [RelayCommand]
+    public void CommitFreeformButton()
+    {
+        string trimmed = FreeformButtonLabel.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return;
+
+        string customId = $"custom-{Guid.NewGuid().ToString("N")[..8]}";
+        bool hasEvents = _freeformHidEvents.Any(e => e.ShouldMarkButtonCaptured) || _freeformWinKeyEvents.Count > 0 || _freeformEtwEvents.Any(e => e.ShouldMarkButtonCaptured);
+        var record = new NewRemoteProbeButtonRecord(
+            customId: customId,
+            customLabel: trimmed,
+            status: hasEvents ? NewRemoteProbeButtonStatus.Captured : NewRemoteProbeButtonStatus.NoEvent,
+            hidEvents: _freeformHidEvents,
+            windowsKeyEvents: _freeformWinKeyEvents,
+            etwEvents: _freeformEtwEvents);
+        var item = new ProbeButtonItemViewModel(record);
+        CustomButtonItems.Add(item);
+        OnPropertyChanged(nameof(HasCustomButtonItems));
+        Log($"BUTTON recorded custom={record.LogIdentifier} hid_events={record.HidEvents.Count} win_key_events={record.WindowsKeyEvents.Count} etw_events={record.EtwEvents.Count}");
+
+        IsCapturingFreeformButton = false;
+        FreeformButtonLabel = string.Empty;
+        _freeformHidEvents.Clear();
+        _freeformWinKeyEvents.Clear();
+        _freeformEtwEvents.Clear();
+        FreeformEventCount = 0;
+        SelectButtonItem(item);
+    }
+
+    [RelayCommand]
+    public void CancelFreeformCapture()
+    {
+        IsCapturingFreeformButton = false;
+        FreeformButtonLabel = string.Empty;
+        _freeformHidEvents.Clear();
+        _freeformWinKeyEvents.Clear();
+        _freeformEtwEvents.Clear();
+        FreeformEventCount = 0;
+        RefreshRecentEventsPreview();
+    }
+
+    [RelayCommand]
+    public void RemoveCustomButton(ProbeButtonItemViewModel? item)
+    {
+        if (item == null || item.IsStandard) return;
+        CustomButtonItems.Remove(item);
+        OnPropertyChanged(nameof(HasCustomButtonItems));
+        if (ActiveButtonId == item.Id && StandardButtonItems.Count > 0)
+        {
+            SelectButtonItem(StandardButtonItems[0]);
+        }
+        RefreshRecentEventsPreview();
+    }
+
+    [RelayCommand]
+    public void ToggleEtwRecoveryDisclosure()
+    {
+        IsEtwRecoveryExpanded = !IsEtwRecoveryExpanded;
+    }
+
+    private async Task StartEtwCaptureInternalAsync()
+    {
+        EtwActionStatusMessage = string.Empty;
+        _etwStatusKind = EtwStatusKind.Starting;
+        _etwStatusCustomError = null;
+        EtwStatusText = AppLocalization.Get("Probe_Etw_Starting");
+        IsAdministrator = _backend.IsAdministrator;
+        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
+
+        var res = await _backend.StartEtwCaptureAsync(
+            SelectedBleCandidate,
+            _atvvAudioAttributeHandle,
+            evt => RunOnUi(() => HandleEtwEvent(evt)),
+            Log);
+
+        if (!res.Started)
+        {
+            _etwStatusKind = EtwStatusKind.Error;
+            _etwStatusCustomError = res.ErrorMessage;
+            EtwStatusText = res.ErrorMessage ?? AppLocalization.Get("Probe_Etw_Failed");
+            if (EtwCaptureEnabled)
+            {
+                _suppressEtwToggleHandler = true;
+                try
+                {
+                    EtwCaptureEnabled = false;
+                }
+                finally
+                {
+                    _suppressEtwToggleHandler = false;
+                }
+            }
+            return;
+        }
+
+        _etwUsedInSession = true;
+        _etwStatusKind = EtwStatusKind.Running;
+        _etwStatusCustomError = null;
+        EtwBoundAclHandle = res.BoundAclHandle;
+        EtwStatusText = res.BoundAclHandle is { } handle
+            ? AppLocalization.Format("Probe_Etw_RunningBound", handle)
+            : AppLocalization.Get("Probe_Etw_RunningWaiting");
+    }
+
+    private void StopEtwCaptureInternal()
+    {
+        _backend.StopEtwCapture();
+        if (EtwCaptureEnabled)
+        {
+            _suppressEtwToggleHandler = true;
+            try
+            {
+                EtwCaptureEnabled = false;
+            }
+            finally
+            {
+                _suppressEtwToggleHandler = false;
+            }
+        }
+        _etwStatusKind = EtwStatusKind.Disabled;
+        _etwStatusCustomError = null;
+        EtwStatusText = AppLocalization.Get("Probe_Etw_Disabled");
+    }
+
+    [RelayCommand]
+    public void ConfigureBthPortRegistry()
+    {
+        bool ok = _backend.TryConfigureBthPortRegistry();
+        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
+        EtwActionStatusMessage = AppLocalization.Get(ok ? "Probe_Etw_RegConfigured" : "Probe_Etw_RegFailed");
+    }
+
+    [RelayCommand]
+    public async Task RestartBluetoothAdapterAsync()
+    {
+        if (IsRestartingBluetoothAdapter) return;
+        IsRestartingBluetoothAdapter = true;
+        EtwActionStatusMessage = AppLocalization.Get("Probe_Etw_RestartingBt");
+        try
+        {
+            var (_, message) = await _backend.RestartBluetoothAdapterAsync();
+            EtwActionStatusMessage = message;
+        }
+        finally
+        {
+            IsRestartingBluetoothAdapter = false;
+        }
+    }
+
+    [RelayCommand]
+    public void RestartAsAdministrator()
+    {
+        if (!_backend.RestartAsAdministrator())
+        {
+            EtwActionStatusMessage = AppLocalization.Get("Probe_Etw_AdminDeclined");
+        }
+    }
+
+    [RelayCommand]
+    public void RefreshEtwStatus()
+    {
+        IsAdministrator = _backend.IsAdministrator;
+        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
+    }
+
+    [RelayCommand]
+    public async Task StartVoiceTestAsync(NewRemoteProbeVoiceTestMode mode)
+    {
+        if (ActiveVoiceTestMode != null)
+        {
+            await StopVoiceTestAsync();
+        }
+
+        _voiceCaptureStartTickMs = Environment.TickCount64;
+        var attempt = new NewRemoteProbeVoiceModeAttempt(mode, tested: true);
+        SetVoiceAttempt(mode, attempt);
+        ActiveVoiceTestMode = mode;
+        Log($"VOICE trace started mode={mode.ToLogValue()}");
+
+        await _backend.StartVoiceCaptureAsync(
+            mode,
+            onControlPacket: pkt => RunOnUi(() =>
+            {
+                if (ActiveVoiceTestMode != mode) return;
+                var a = GetVoiceAttempt(mode);
+                if (a.ControlEvents.Count < MaxVoiceControlEvents)
+                {
+                    a.ControlEvents.Add(pkt);
+                    VoiceUiRevision++;
+                }
+            }),
+            onAudioPacket: (uuid, data) => RunOnUi(() =>
+            {
+                if (ActiveVoiceTestMode != mode) return;
+                var a = GetVoiceAttempt(mode);
+                a.AudioStreamStats.RecordPacket(uuid, data, ElapsedSince(_voiceCaptureStartTickMs));
+                VoiceUiRevision++;
+            }),
+            onHostMicOpenSent: trigger => RunOnUi(() =>
+            {
+                var a = GetVoiceAttempt(mode);
+                a.HostSentMicOpen = true;
+                a.HostMicOpenTrigger = trigger;
+                VoiceUiRevision++;
+            }),
+            onObservedControlFrame: frame => RunOnUi(() =>
+            {
+                var a = GetVoiceAttempt(mode);
+                a.RecordObservedControlFrame(frame);
+                VoiceUiRevision++;
+            }),
+            log: Log);
+    }
+
+    [RelayCommand]
+    public async Task StopVoiceTestAsync()
+    {
+        if (ActiveVoiceTestMode is not { } mode) return;
+        var attempt = GetVoiceAttempt(mode);
+        byte sessionId = attempt.LatestObservedSessionId ?? 0;
+
+        await _backend.StopVoiceCaptureAsync(
+            attempt.ShouldSendMicrophoneClose,
+            sessionId,
+            pkt =>
+            {
+                if (attempt.ControlEvents.Count < MaxVoiceControlEvents)
+                {
+                    attempt.ControlEvents.Add(pkt);
+                }
+            },
+            Log);
+
+        attempt.EvaluateResult();
+        Log($"VOICE trace stopped mode={mode.ToLogValue()} result={attempt.Result.ToLogValue()} audio_packets={attempt.AudioStreamStats.PacketCount}");
+        ActiveVoiceTestMode = null;
+        VoiceUiRevision++;
+    }
+
+    public NewRemoteProbeReport BuildReport()
+    {
+        var allRecords = new List<NewRemoteProbeButtonRecord>(StandardButtonItems.Count + CustomButtonItems.Count);
+        foreach (var item in StandardButtonItems) allRecords.Add(item.Record);
+        foreach (var item in CustomButtonItems) allRecords.Add(item.Record);
+
+        var hidWithDescriptor = SelectedHidCandidate != null && !string.IsNullOrEmpty(_discoveredReportDescriptorHex)
+            ? SelectedHidCandidate with { ReportDescriptorHex = _discoveredReportDescriptorHex }
+            : SelectedHidCandidate;
+
+        return new NewRemoteProbeReport
+        {
+            GeneratedAt = DateTimeOffset.UtcNow,
+            AppVersion = _appVersion,
+            WindowsVersion = Environment.OSVersion.VersionString,
+            Architecture = _architecture,
+            IsAdministrator = IsAdministrator,
+            UserBrandName = UserBrandName,
+            UserModelLabel = UserModelLabel,
+            UserNotes = UserNotes,
+            BleMetadata = BleMetadata,
+            GattServices = GattServices,
+            Atvv = AtvvSummary,
+            HidCandidate = hidWithDescriptor,
+            EtwCaptureEnabled = EtwCaptureEnabled || _etwUsedInSession,
+            BthPortRegistryConfigured = IsBthPortRegistryConfigured,
+            EtwRedactedObserved = EtwRedactedObserved,
+            EtwBoundAclHandle = EtwBoundAclHandle,
+            ButtonRecords = allRecords,
+            TapVoiceAttempt = TapVoiceAttempt,
+            HoldVoiceAttempt = HoldVoiceAttempt,
+            HostInitiatedVoiceAttempt = HostInitiatedVoiceAttempt,
+            ProbeLogLines = _probeLogLines.ToList()
+        };
+    }
+
+    public void RebuildRenderedReport()
+    {
+        RenderedReportText = BuildReport().RenderLogText();
+        DidCopyReport = false;
+        ExportFeedback = string.Empty;
+    }
+
+    [RelayCommand]
+    public void CopyLog()
+    {
+        if (string.IsNullOrEmpty(RenderedReportText)) RebuildRenderedReport();
+        if (_clipboardWriter(RenderedReportText))
+        {
+            DidCopyReport = true;
+            ExportFeedback = AppLocalization.Get("Probe_Export_Copied");
+        }
+        else
+        {
+            ExportFeedback = AppLocalization.Get("Probe_Export_CopyFailed");
+        }
+    }
+
+    [RelayCommand]
+    public void SaveLogFile()
+    {
+        if (string.IsNullOrEmpty(RenderedReportText)) RebuildRenderedReport();
+        var report = BuildReport();
+        string? targetPath = _saveFileDialogAction(report.SuggestedFilename, RenderedReportText);
+        if (!string.IsNullOrEmpty(targetPath))
+        {
+            ExportFeedback = AppLocalization.Format("Probe_Export_Saved", Path.GetFileName(targetPath));
+        }
+    }
+
+    [RelayCommand]
+    public void OpenGitHubIssue()
+    {
+        var report = BuildReport();
+        _openUrlAction(report.GithubNewIssueUrl);
+    }
+
+    public void StopAll()
+    {
+        _bleProbeCts?.Cancel();
+        if (ActiveVoiceTestMode != null)
+        {
+            try { StopVoiceTestAsync().GetAwaiter().GetResult(); } catch { }
+        }
+        StopEtwCaptureInternal();
+        _backend.StopHidCapture(_windowHandle);
+        _hidCaptureStarted = false;
+        _backend.StopAll();
+        IsProbingBluetooth = false;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        AppLocalization.LanguageChanged -= OnAppLanguageChanged;
+        StopAll();
+        _bleProbeCts?.Dispose();
+        _backend.Dispose();
+    }
+
+    private void RefreshRecentEventsPreview()
+    {
+        RecentCapturedEventLines.Clear();
+        IReadOnlyList<NewRemoteProbeHidEventSample> hid;
+        IReadOnlyList<NewRemoteProbeEtwEvent> etw;
+        IReadOnlyList<NewRemoteProbeWindowsKeyEvent> winKeys;
+
+        if (IsCustomButtonsStep && IsCapturingFreeformButton)
+        {
+            hid = _freeformHidEvents;
+            etw = _freeformEtwEvents;
+            winKeys = _freeformWinKeyEvents;
+        }
+        else if (ActiveButtonItem != null)
+        {
+            hid = ActiveButtonItem.Record.HidEvents;
+            etw = ActiveButtonItem.Record.EtwEvents;
+            winKeys = ActiveButtonItem.Record.WindowsKeyEvents;
+        }
+        else
+        {
+            OnPropertyChanged(nameof(HasRecentEvents));
+            return;
+        }
+
+        foreach (var e in hid.TakeLast(4))
+        {
+            RecentCapturedEventLines.Add($"HID +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
+        }
+        foreach (var e in etw.TakeLast(4))
+        {
+            RecentCapturedEventLines.Add($"ETW +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
+        }
+        foreach (var e in winKeys.TakeLast(4))
+        {
+            RecentCapturedEventLines.Add($"WIN_KEY +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
+        }
+        OnPropertyChanged(nameof(HasRecentEvents));
+    }
+
+    private void UpdateStepIndicators()
+    {
+        foreach (var indicator in StepIndicators)
+        {
+            indicator.IsCurrent = indicator.Step == CurrentStep;
+            indicator.IsCompleted = (int)indicator.Step < (int)CurrentStep;
+        }
+    }
+
+    private NewRemoteProbeVoiceModeAttempt GetVoiceAttempt(NewRemoteProbeVoiceTestMode mode) => mode switch
+    {
+        NewRemoteProbeVoiceTestMode.TapMode => TapVoiceAttempt,
+        NewRemoteProbeVoiceTestMode.HoldMode => HoldVoiceAttempt,
+        NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen => HostInitiatedVoiceAttempt,
+        _ => TapVoiceAttempt
+    };
+
+    private void SetVoiceAttempt(NewRemoteProbeVoiceTestMode mode, NewRemoteProbeVoiceModeAttempt attempt)
+    {
+        switch (mode)
+        {
+            case NewRemoteProbeVoiceTestMode.TapMode: TapVoiceAttempt = attempt; break;
+            case NewRemoteProbeVoiceTestMode.HoldMode: HoldVoiceAttempt = attempt; break;
+            case NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen: HostInitiatedVoiceAttempt = attempt; break;
+        }
+        VoiceUiRevision++;
+    }
+
+    private static string FormatVoiceResult(NewRemoteProbeVoiceModeResult result) => result switch
+    {
+        NewRemoteProbeVoiceModeResult.NotTested => AppLocalization.Get("Probe_VoiceResult_NotTested"),
+        NewRemoteProbeVoiceModeResult.Supported => AppLocalization.Get("Probe_VoiceResult_Supported"),
+        NewRemoteProbeVoiceModeResult.StopsImmediately => AppLocalization.Get("Probe_VoiceResult_StopsImmediately"),
+        NewRemoteProbeVoiceModeResult.ControlOnlyNoAudio => AppLocalization.Get("Probe_VoiceResult_ControlOnly"),
+        NewRemoteProbeVoiceModeResult.NoSignal => AppLocalization.Get("Probe_VoiceResult_NoSignal"),
+        _ => AppLocalization.Get("Probe_VoiceResult_NotTested")
+    };
+
+    private static string FormatVoiceResultColor(NewRemoteProbeVoiceModeResult result) => result switch
+    {
+        NewRemoteProbeVoiceModeResult.Supported => "#44FF88",
+        NewRemoteProbeVoiceModeResult.NotTested => "#AAAAAA",
+        _ => "#FFB347"
+    };
+
+    private static string FormatVoiceStats(NewRemoteProbeVoiceModeAttempt attempt) =>
+        AppLocalization.Format("Probe_VoiceStats", attempt.AudioStreamStats.PacketCount, attempt.AudioStreamStats.StreamDurationMilliseconds, attempt.ControlEvents.Count);
+
+    private int ElapsedSince(long startTickMs) =>
+        (int)Math.Max(0, Environment.TickCount64 - startTickMs);
+
+    private void Log(string message)
+    {
+        int ms = ElapsedSince(_sessionStartTickMs);
+        RunOnUi(() => _probeLogLines.Add($"+{ms}ms {message}"));
+    }
+
+    private static void RunOnUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(action);
+        }
+        else
+        {
+            action();
+        }
+    }
+
+    private static bool DefaultWriteClipboard(string text)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Clipboard.SetDataObject(text, true);
+                return true;
+            }
+            catch
+            {
+                Thread.Sleep(20);
+            }
+        }
+        return false;
+    }
+
+    private static string? DefaultSaveFileDialog(string suggestedFilename, string content)
+    {
+        var dialog = new SaveFileDialog
+        {
+            FileName = suggestedFilename,
+            Filter = "Log files (*.log)|*.log|Text files (*.txt)|*.txt|All files (*.*)|*.*",
+            DefaultExt = ".log"
+        };
+        if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+        {
+            File.WriteAllText(dialog.FileName, content);
+            return dialog.FileName;
+        }
+        return null;
+    }
+
+    private static string DescribeAppCommand(int cmd) => cmd switch
+    {
+        8 => "BrowserBack",
+        9 => "BrowserForward",
+        10 => "BrowserRefresh",
+        11 => "BrowserStop",
+        12 => "BrowserSearch",
+        13 => "BrowserFavorites",
+        14 => "BrowserHome",
+        15 => "VolumeMute",
+        16 => "VolumeDown",
+        17 => "VolumeUp",
+        18 => "MediaNextTrack",
+        19 => "MediaPreviousTrack",
+        20 => "MediaStop",
+        21 => "MediaPlayPause",
+        24 => "MicrophoneVolumeMute",
+        46 => "MediaPlay",
+        47 => "MediaPause",
+        _ => $"AppCommand_{cmd}"
+    };
+}

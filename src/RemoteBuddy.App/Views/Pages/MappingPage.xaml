@@ -1,0 +1,661 @@
+<UserControl x:Class="RemoteBuddy.App.Views.Pages.MappingPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:RemoteBuddy.App.Views.Controls"
+             xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core"
+             xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
+    <UserControl.Resources>
+        <!-- One selectable action tile; shared by the action grid and the common-phrase row. -->
+        <DataTemplate x:Key="ActionOptionTileTemplate">
+            <Button Padding="10,7" HorizontalContentAlignment="Stretch"
+                    IsEnabled="{Binding IsAvailable}"
+                    Click="OnActionOptionClick" Tag="{Binding Action}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <DockPanel LastChildFill="True">
+                    <Border DockPanel.Dock="Right" Background="{DynamicResource Palette_1D1F23}" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
+                            Visibility="{Binding HasShortcutBadge, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding ShortcutBadge}" FontSize="11" Foreground="{DynamicResource Palette_A6ADB9}"/>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="✓" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="0,0,6,0"
+                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <TextBlock Text="○" FontSize="11" Foreground="{DynamicResource Palette_7A818D}" Margin="0,0,6,0"
+                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+        </DataTemplate>
+    </UserControl.Resources>
+    <DockPanel>
+        <!-- Top Header Bar -->
+        <Border DockPanel.Dock="Top" Margin="0,0,18,0" Padding="0,0,0,14" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc Mapping_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="{resources:Loc Mapping_FaqLink}"
+                                Margin="12,0,0,2" VerticalAlignment="Bottom"
+                                ToolTip="{Binding ButtonMappingFaqUrl}"
+                                Command="{Binding OpenFaqCommand}"
+                                AutomationProperties.Name="{resources:Loc Mapping_FaqName}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding DeviceNote}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="DeviceSelectorComboBox"
+                                  ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="DisplayName"
+                                  Width="185"
+                                  AutomationProperties.Name="{resources:Loc Mapping_RemoteLabel}"
+                                  Focusable="False" IsTabStop="False"
+                                  PreviewMouseDown="OnDeviceSelectorPreviewMouseDown"
+                                  PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"
+                                  SelectionChanged="OnDeviceSelectorSelectionChanged"
+                                  DropDownClosed="OnDeviceSelectorDropDownClosed">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="Focusable" Value="False"/>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </StackPanel>
+                    <Button Padding="10,6" Margin="10,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding OpenCommonPhrasesCommand}"
+                            ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
+                            AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Workspace / Empty State Wrapper -->
+        <Grid Margin="0,14,0,0">
+            <!-- Empty State Card -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1"
+                    Padding="36" CornerRadius="10" VerticalAlignment="Center"
+                    Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                <StackPanel HorizontalAlignment="Center" MaxWidth="420">
+                    <TextBlock Text="🎮" FontSize="40" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock Text="{resources:Loc Mapping_EmptyTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock Text="{resources:Loc Mapping_EmptyDesc}"
+                               FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,20"/>
+                    <Button Foreground="White" Content="{resources:Loc Mapping_EmptyBtn}" Padding="18,9" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" HorizontalAlignment="Center"
+                            Command="{Binding AddDeviceCommand}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Scrollable Mapping Workspace -->
+            <ScrollViewer x:Name="PageScrollViewer" Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel Margin="0,0,4,16">
+                    <!-- Model-specific Notice -->
+                    <TextBlock Text="{Binding MappingNotice}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                               Visibility="{Binding HasMappingNotice, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
+                        <WrapPanel VerticalAlignment="Center">
+                            <!-- Current Scope Group -->
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" VerticalAlignment="Center">
+                                <TextBlock Text="{resources:Loc Mapping_AppScopeLabel}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <ComboBox ItemsSource="{Binding ApplicationScopes}" SelectedItem="{Binding SelectedApplicationScope, Mode=TwoWay}"
+                                          DisplayMemberPath="Label" MinWidth="150" MaxWidth="230" Margin="0,0,8,0"
+                                          AutomationProperties.Name="{resources:Loc Mapping_AppScopeName}" ToolTip="{Binding ApplicationMappingIdentity}"/>
+                                <Button Content="{resources:Loc Mapping_RemoveApp}" Click="RemoveMappingApplication" Padding="10,5" Margin="0,0,8,0"
+                                        Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            </StackPanel>
+
+                            <Border Width="1" Height="20" Background="{DynamicResource BorderColorBrush}" Margin="4,2,12,2" VerticalAlignment="Center"/>
+
+                            <!-- Add App Rule Group -->
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" VerticalAlignment="Center">
+                                <TextBlock Text="{resources:Loc Mapping_AddAppScopeLabel}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                <ComboBox ItemsSource="{Binding AvailableApplications}"
+                                          SelectedItem="{Binding SelectedInstalledApplication, Mode=TwoWay}"
+                                          DisplayMemberPath="DisplayName" MinWidth="165" MaxWidth="220"
+                                          Margin="0,0,8,0"
+                                          ToolTip="{Binding SelectedInstalledApplication.ExecutablePath}"
+                                          AutomationProperties.Name="{resources:Loc Mapping_AppCandidateName}"/>
+                                <Button Content="{resources:Loc Mapping_Add}" Command="{Binding AddSelectedApplicationCommand}"
+                                        Margin="0,0,8,0" Padding="10,5"/>
+                                <Button Content="{resources:Loc Mapping_Browse}" Click="ChooseMappingApplication" Margin="0,0,8,0" Padding="10,5"
+                                        ToolTip="{resources:Loc Mapping_BrowseTip}"/>
+                                <Button Content="{resources:Loc Mapping_Refresh}" Command="{Binding RefreshApplicationsCommand}" Padding="10,5"
+                                        ToolTip="{resources:Loc Mapping_RefreshTip}"/>
+                            </StackPanel>
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Visual Remote Mapping Canvas -->
+                    <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
+                        <controls:RemoteMappingCanvasControl x:Name="MappingCanvasControl"/>
+                    </Border>
+
+                    <!-- Inline Action Editor Panel (Opens when clicking a trigger chip) -->
+                    <Border x:Name="ActionEditorCard" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_3399FF}" BorderThickness="1.5"
+                            CornerRadius="12" Padding="18" Margin="0,0,0,14"
+                            Visibility="{Binding IsEditorOpen, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <!-- Editor Header -->
+                            <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="{Binding RestoreEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
+                                            Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Command="{Binding RestoreDefaultActionCommand}"/>
+                                    <Button Content="{resources:Loc Mapping_ClearAction}" Padding="10,5" Margin="0,0,8,0"
+                                            Visibility="{Binding CanClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Command="{Binding ClearEditingActionCommand}"
+                                            ToolTip="{resources:Loc Mapping_ClearActionTip}"/>
+                                    <Button Foreground="White" Content="{resources:Loc Common_Done}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                                            Command="{Binding CloseEditorCommand}"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding EditingButtonDisplayName}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                    <Border Background="{DynamicResource Palette_202226}" BorderBrush="{DynamicResource Palette_34373D}" BorderThickness="1" CornerRadius="8" Padding="3" Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel.Resources>
+                                                <Style x:Key="TriggerSwitchRadioStyle" TargetType="RadioButton">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Setter Property="Padding" Value="10,4"/>
+                                                    <Setter Property="FontSize" Value="12"/>
+                                                    <Setter Property="Cursor" Value="Hand"/>
+                                                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="RadioButton">
+                                                                <Border x:Name="Pill"
+                                                                        Background="{TemplateBinding Background}"
+                                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                                        CornerRadius="6"
+                                                                        Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Palette_34373D}"/>
+                                                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsChecked" Value="True">
+                                                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                                        <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                                        <Setter Property="Foreground" Value="White"/>
+                                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </StackPanel.Resources>
+                                            <RadioButton GroupName="MappingTriggerSwitch"
+                                                         Style="{StaticResource TriggerSwitchRadioStyle}"
+                                                         Content="{resources:Loc Trigger_Single}"
+                                                         IsChecked="{Binding IsEditingSingleClick, Mode=TwoWay}"/>
+                                            <RadioButton GroupName="MappingTriggerSwitch"
+                                                         Style="{StaticResource TriggerSwitchRadioStyle}"
+                                                         Content="{resources:Loc Trigger_Double}"
+                                                         Margin="2,0"
+                                                         IsChecked="{Binding IsEditingDoubleClick, Mode=TwoWay}"/>
+                                            <RadioButton GroupName="MappingTriggerSwitch"
+                                                         Style="{StaticResource TriggerSwitchRadioStyle}"
+                                                         Content="{resources:Loc Trigger_Long}"
+                                                         IsChecked="{Binding IsEditingLongPress, Mode=TwoWay}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Not-set helper -->
+                            <TextBlock Text="{resources:Loc Mapping_NotSetHelp}"
+                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Visibility="{Binding IsEditingDisabled, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+                            <!-- Native Keyboard Lock Notice -->
+                            <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
+                                    Visibility="{Binding IsNativeKeyboardLocked, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{resources:Loc Mapping_NativeLockedNotice}"
+                                           FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
+                            </Border>
+
+                            <!-- Direct Passthrough Lock Notice -->
+                            <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
+                                    Visibility="{Binding IsDirectPassthroughLockActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding DirectPassthroughActiveNote}"
+                                           FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
+                            </Border>
+
+                            <!-- Long Press Hold-Repeat Option -->
+                            <StackPanel Margin="0,0,0,12"
+                                        Visibility="{Binding ShowLongPressHoldRepeatOption, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Button Command="{Binding SelectHoldRepeatCommand}" HorizontalContentAlignment="Left" Padding="12,9">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_3E4249}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsHoldRepeatSelected}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{resources:Loc Mapping_HoldRepeatTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{resources:Loc Mapping_Selected}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}" VerticalAlignment="Center"
+                                                   Visibility="{Binding IsHoldRepeatSelected, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="{resources:Loc Mapping_HoldRepeatHelp}"
+                                           FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="2,6,0,0" TextWrapping="Wrap"/>
+                                <Border Background="{DynamicResource Palette_3D2E18}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,8,0,0"
+                                        Visibility="{Binding ShowRepeatNeedsClickWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{resources:Loc Mapping_RepeatNeedsClick}"
+                                               FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Category Filter & Action Grid -->
+                            <StackPanel Visibility="{Binding ShowCategoryGrid, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <!-- Category Pills -->
+                                <Border Background="{DynamicResource Palette_202226}" BorderBrush="{DynamicResource Palette_34373D}" BorderThickness="1" CornerRadius="10" Padding="6" Margin="0,0,0,12">
+                                    <ItemsControl ItemsSource="{Binding VisibleCategories}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding Title}" Margin="3,0" Padding="8,8" FontSize="13"
+                                                        Click="OnCategoryButtonClick" Tag="{Binding Category}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_3E4249}"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource Palette_BBBBBB}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                                    <Setter Property="Foreground" Value="White"/>
+                                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+
+                                <!-- Action Options Grid (every category except common phrases) -->
+                                <ItemsControl ItemsSource="{Binding VisibleActionOptions}" Margin="0,0,0,10"
+                                              ItemTemplate="{StaticResource ActionOptionTileTemplate}"
+                                              Visibility="{Binding ShowGenericActionGrid, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Margin" Value="0,0,8,8"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="{Binding ActionGridColumns}"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+
+                                <!-- Common phrases: opening the panel and editing it stay together,
+                                     typing a phrase directly is its own group. -->
+                                <Grid Margin="0,0,0,10"
+                                      Visibility="{Binding ShowPhraseActionRow, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ContentControl Grid.Column="0" Content="{Binding PhraseOpenOption}"
+                                                        ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                        Visibility="{Binding HasPhraseOpenOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <Button Grid.Column="1" Margin="6,0,0,0" Padding="10,7" VerticalAlignment="Stretch"
+                                                Command="{Binding OpenCommonPhrasesCommand}"
+                                                ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
+                                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Grid.Column="1" Width="1" Height="20" Margin="12,0" VerticalAlignment="Center"
+                                            Background="{DynamicResource BorderColorBrush}"/>
+
+                                    <ContentControl Grid.Column="2" Content="{Binding PhraseSnippetOption}"
+                                                    ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                    Visibility="{Binding HasPhraseSnippetOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </Grid>
+
+                                <!-- Direct Passthrough Help Callout -->
+                                <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding ShowDirectPassthroughHelp, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding DirectPassthroughHelpText}"
+                                               FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
+                                </Border>
+
+                                <!-- Inline Editor: Text Snippet -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding ShowTextSnippetEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <TextBlock Text="{resources:Loc Mapping_SnippetLabel}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                        <TextBox Text="{Binding SnippetInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" Padding="8,6"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Inline Editor: Custom Shortcut -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding ShowCustomShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="{resources:Loc Mapping_PickShortcutBtn}" Padding="10,6" Margin="0,0,8,0" Click="OpenShortcutPickerDialog"/>
+                                                <ToggleButton x:Name="RecordShortcutToggle" Padding="10,6" Margin="0,0,8,0"
+                                                              InputMethod.IsInputMethodEnabled="False"
+                                                              Checked="OnRecordShortcutChecked"
+                                                              PreviewKeyDown="RecordShortcut" PreviewKeyUp="RecordShortcutKeyUp"
+                                                              LostKeyboardFocus="StopRecordingShortcut">
+                                                    <ToggleButton.Style>
+                                                        <Style TargetType="ToggleButton">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource Palette_FFFFFF}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsChecked" Value="True">
+                                                                    <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                                    <Setter Property="Foreground" Value="White"/>
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ToggleButton.Style>
+                                                    <TextBlock>
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="{resources:Loc Mapping_RecordShortcut}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                                                        <Setter Property="Text" Value="{resources:Loc Mapping_RecordingShortcut}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </ToggleButton>
+                                                <Button Content="{resources:Loc Common_Clear}" Padding="10,6"
+                                                        IsEnabled="{Binding HasCustomShortcutValue}"
+                                                        Command="{Binding ClearCustomShortcutCommand}"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding CustomShortcutDisplay}" FontSize="15" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBox Text="{Binding CustomShortcutInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Padding="8,5" ToolTip="{resources:Loc Mapping_ShortcutBoxTip}"/>
+                                        <StackPanel Margin="0,8,0,0"
+                                                    Visibility="{Binding ShowCustomShortcutDeliveryMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <CheckBox Content="{resources:Loc Mapping_ShortcutDelivery_UsbIpToggle}"
+                                                      IsChecked="{Binding UseUsbIpForCustomShortcut, Mode=TwoWay}"
+                                                      IsEnabled="{Binding IsCustomShortcutUsbIpSupported}"
+                                                      Foreground="{DynamicResource PrimaryTextBrush}" FontSize="12.5"/>
+                                            <TextBlock Text="{Binding CustomShortcutUsbIpHelpText}"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{resources:Loc Mapping_ShortcutDelivery_UsbIpAdminHint}"
+                                                       Visibility="{Binding ShowCustomShortcutUsbIpAdminHint, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                       Foreground="{DynamicResource Palette_FFD480}" FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{resources:Loc Mapping_TempVoiceHelp}"
+                                                   Visibility="{Binding ShowTemporaryVoiceShortcutHelp, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{resources:Loc Mapping_TempVoiceSameWarning}"
+                                                   Visibility="{Binding TemporaryVoiceShortcutMatchesDefault, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Foreground="{DynamicResource Palette_FFD480}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding ShortcutValidationError}" Foreground="{DynamicResource Palette_FF6666}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                                                   Visibility="{Binding HasShortcutError, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Inline Editor: Open URL / URL Scheme -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding ShowOpenUrlEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <TextBlock Text="{resources:Loc Mapping_UrlLabel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                        <TextBox Text="{Binding UrlInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Padding="8,6" Margin="0,0,0,6"
+                                                 ToolTip="{resources:Loc Mapping_UrlTip}"/>
+                                        <TextBlock Text="{resources:Loc Mapping_UrlInvalid}"
+                                                   FontSize="12" Foreground="{DynamicResource Palette_FF6666}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                                   Visibility="{Binding ShowInvalidUrlHint, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding UrlTestFeedback}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                                   Visibility="{Binding HasUrlTestFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <DockPanel LastChildFill="False">
+                                            <Button DockPanel.Dock="Left" Content="{resources:Loc Mapping_UrlTemplate}" Padding="10,5"
+                                                    Command="{Binding ApplySettingsUrlTemplateCommand}"/>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="{resources:Loc Common_Clear}" Padding="10,5" Margin="0,0,8,0"
+                                                        IsEnabled="{Binding HasUrlInput}"
+                                                        Command="{Binding ClearUrlCommand}"/>
+                                                <Button Foreground="White" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                                                        IsEnabled="{Binding IsUrlValid}"
+                                                        Command="{Binding TestOpenUrlCommand}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Inline Editor: Custom Application -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding ShowCustomApplicationEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <TextBlock Text="{resources:Loc Mapping_TargetAppLabel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                                        <WrapPanel Margin="0,0,0,8">
+                                            <ItemsControl ItemsSource="{Binding CustomApplications}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,0,8,6">
+                                                            <Button Content="{Binding DisplayName}" Padding="10,6" Click="OnSelectCustomAppClick" Tag="{Binding Id}"
+                                                                    ToolTip="{Binding ExecutablePath}">
+                                                                <Button.Style>
+                                                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                        <Setter Property="Background" Value="{DynamicResource Palette_2A2D33}"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                                <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Button.Style>
+                                                            </Button>
+                                                            <Button Content="✕" Padding="6,6" Margin="2,0,0,0" Click="OnDeleteCustomAppClick" Tag="{Binding Id}"
+                                                                    ToolTip="{resources:Loc Mapping_DeleteCustomAppTip}"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <ComboBox ItemsSource="{Binding AvailableApplications}"
+                                                          SelectedItem="{Binding SelectedCustomApplicationCandidate, Mode=TwoWay}"
+                                                          DisplayMemberPath="DisplayName" MinWidth="180" MaxWidth="240"
+                                                          Margin="0,0,8,0"
+                                                          ToolTip="{Binding SelectedCustomApplicationCandidate.ExecutablePath}"
+                                                          AutomationProperties.Name="{resources:Loc Mapping_SelectTargetAppName}"/>
+                                                <Button Content="{resources:Loc Mapping_Add}" Command="{Binding AddSelectedCustomApplicationCommand}"
+                                                        Padding="10,6" Margin="0,0,8,0"/>
+                                                <Button Content="{resources:Loc Mapping_Browse}" Padding="10,6" Click="ChooseCustomApplication"
+                                                        ToolTip="{resources:Loc Mapping_BrowseTip}"/>
+                                            </StackPanel>
+                                        </WrapPanel>
+
+                                        <StackPanel Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,10"/>
+
+                                            <!-- Optional Launch Arguments (collapsed by default, hidden for UWP/MSIX apps) -->
+                                            <StackPanel Margin="0,0,0,10"
+                                                        Visibility="{Binding CanEditCustomApplicationArguments, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <ToggleButton IsChecked="{Binding IsCustomApplicationArgumentsExpanded, Mode=TwoWay}"
+                                                              HorizontalAlignment="Left"
+                                                              Cursor="Hand"
+                                                              Background="Transparent"
+                                                              BorderThickness="0"
+                                                              Padding="2,2"
+                                                              FocusVisualStyle="{x:Null}">
+                                                    <ToggleButton.Template>
+                                                        <ControlTemplate TargetType="ToggleButton">
+                                                            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </ToggleButton.Template>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="11.5" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="▸"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsCustomApplicationArgumentsExpanded}" Value="True">
+                                                                            <Setter Property="Text" Value="▾"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <TextBlock Text="{resources:Loc Mapping_CustomAppArgsToggle}"
+                                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </ToggleButton>
+
+                                                <StackPanel Margin="0,6,0,0"
+                                                            Visibility="{Binding IsCustomApplicationArgumentsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <DockPanel LastChildFill="True">
+                                                        <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Clear}" Padding="10,5" Margin="8,0,0,0"
+                                                                IsEnabled="{Binding HasCustomApplicationArgumentsInput}"
+                                                                Command="{Binding ClearCustomApplicationArgumentsCommand}"/>
+                                                        <TextBox Text="{Binding CustomApplicationArgumentsInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Padding="8,5"
+                                                                 ToolTip="{resources:Loc Mapping_CustomAppArgsTip}"
+                                                                 AutomationProperties.Name="{resources:Loc Mapping_CustomAppArgsToggle}"/>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{resources:Loc Mapping_CustomAppArgsHelp}"
+                                                               FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                               Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <DockPanel LastChildFill="False">
+                                                <Button Foreground="White" DockPanel.Dock="Right" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                                                        Command="{Binding TestCustomApplicationCommand}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{resources:Loc Mapping_SelectAppPrompt}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}"
+                                                   Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Bottom Trigger Timing Hint -->
+                            <TextBlock Text="{Binding TriggerTimingHint}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasTriggerTimingHint, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTriggerTimingWarning}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource Palette_FFB347}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Reset All Defaults Card -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12"
+                            Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                        <DockPanel LastChildFill="True">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerOutlineButtonStyle}"
+                                    Content="{resources:Loc Mapping_ResetAllBtn}" Padding="12,6" VerticalAlignment="Center"
+                                    Click="ConfirmResetAllMappings"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="{resources:Loc Mapping_ResetAllTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <TextBlock Text="{resources:Loc Mapping_ResetAllDesc}"
+                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

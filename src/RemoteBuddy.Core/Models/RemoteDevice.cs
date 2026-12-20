@@ -1,0 +1,661 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using RemoteBuddy.Core.Integrations;
+using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Core.Remotes;
+using RemoteBuddy.Core.VoiceIme;
+
+namespace RemoteBuddy.Core.Models;
+
+public enum RemoteModelType
+{
+    Unknown = 0,
+    XiaomiRC001,
+    XiaomiRC003,
+    GoogleG9N9N = 4,
+    GoogleGY3LE,
+    GoogleZTKAIR57,
+    T1Remote
+}
+
+public enum G9N9NVoiceButtonMode
+{
+    HoldToTalk = 0,
+    SmartToggle = 1
+}
+
+public enum RemoteConnectionDisplayState
+{
+    Disconnected = 0,
+    Connecting,
+    Connected,
+    Sleeping,
+    WaitingForWake,
+    ConnectionFailed
+}
+
+public enum OrdinaryButtonCaptureStatus
+{
+    Unverified,
+    MissingKeyCode,
+    Decoded,
+    EtwStreamSilent
+}
+
+[Flags]
+public enum OrdinaryButtonCaptureSource
+{
+    None = 0,
+    RawInput = 1,
+    DirectHid = 2,
+    Etw = 4,
+    Gatt = 8
+}
+
+public sealed record ButtonChannelPreference(
+    OrdinaryButtonCaptureSource Source, RemoteModelType Model, string? Firmware, ushort? ProductVersion);
+
+public partial class RemoteDevice : ObservableObject
+{
+    public override string ToString() => DisplayName;
+
+    public ConcurrentDictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
+
+    [ObservableProperty]
+    private string _id = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedAddress))]
+    private ulong _bluetoothAddress;
+
+    [ObservableProperty]
+    private Guid? _containerId;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DefaultDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
+    private string _name = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
+    private string _customName = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModelDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DefaultDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
+    private RemoteModelType _modelType = RemoteModelType.Unknown;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isConnected;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusText))]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusIcon))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeTextColor))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionBackground))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionBorderColor))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionForeground))]
+    [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
+    [NotifyPropertyChangedFor(nameof(ShowWaitingForWakeGuidance))]
+    private RemoteConnectionDisplayState _connectionDisplayState;
+
+    partial void OnIsConnectedChanged(bool value)
+    {
+        if (value)
+        {
+            ConnectionDisplayState = RemoteConnectionDisplayState.Connected;
+        }
+        else if (ConnectionDisplayState == RemoteConnectionDisplayState.Connected)
+        {
+            ConnectionDisplayState = RemoteConnectionDisplayState.Disconnected;
+        }
+    }
+
+    [JsonIgnore]
+    public string ConnectionStatusText => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => AppLocalization.Get("Common_Connected"),
+        RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Common_Connecting"),
+        RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Common_Sleeping"),
+        RemoteConnectionDisplayState.WaitingForWake => AppLocalization.Get("Common_WaitingForWake"),
+        RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Common_ConnectionFailed"),
+        _ => AppLocalization.Get("Common_Disconnected")
+    };
+
+    [JsonIgnore]
+    public string ConnectionStatusIcon => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "✓",
+        RemoteConnectionDisplayState.Connecting => "…",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "☾",
+        RemoteConnectionDisplayState.ConnectionFailed => "⚠",
+        _ => "○"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeTextColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#44FF88",
+        RemoteConnectionDisplayState.Connecting => "#88CCFF",
+        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+        _ => "#AAB1BE"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeBackground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#1C3827",
+        RemoteConnectionDisplayState.Connecting => "#1E2836",
+        RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
+        _ => "#25272B"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeBorderColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#2D6A42",
+        RemoteConnectionDisplayState.Connecting => "#385373",
+        RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
+        _ => "#3E4249"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionBackground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
+        RemoteConnectionDisplayState.Disconnected => "#1B3C5E",
+        _ => "#333842"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionBorderColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
+        RemoteConnectionDisplayState.Disconnected => "#2F5987",
+        _ => "#4A5260"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionForeground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+        RemoteConnectionDisplayState.Disconnected => "#82C4FF",
+        _ => "#FFFFFF"
+    };
+
+    [JsonIgnore]
+    public bool ShowConnectionFailedGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.ConnectionFailed;
+
+    [JsonIgnore]
+    public bool ShowWaitingForWakeGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.WaitingForWake;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HasBatteryLevel))]
+    private int _batteryLevel = -1;
+
+    [JsonIgnore]
+    public bool HasBatteryLevel => BatteryLevel >= 0;
+
+    private static readonly RemoteDeviceInformation EmptyHardwareInformation = new(0);
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(DisplayHardwareInformation))]
+    private RemoteDeviceInformation? _hardwareInformation;
+
+    [JsonIgnore]
+    public RemoteDeviceInformation DisplayHardwareInformation => HardwareInformation ?? EmptyHardwareInformation;
+
+    public const float DefaultMicrophoneGain = 3.1622777f; // +10 dB (20 * log10(3.1622777) = 10.0 dB)
+
+    [ObservableProperty]
+    private float _gain = DefaultMicrophoneGain;
+
+    [ObservableProperty]
+    private G9N9NVoiceButtonMode _voiceButtonMode = G9N9NVoiceButtonMode.SmartToggle;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HasHidInfo))]
+    [NotifyPropertyChangedFor(nameof(HidSpecSummary))]
+    private string? _hidDevicePath;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HidSpecSummary))]
+    private ushort _hidUsagePage;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HidSpecSummary))]
+    private ushort _hidUsage;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HidSpecSummary))]
+    private int _hidReportLength;
+
+    private const string ReadyHidCaptureToken = "__READY__";
+    private string? _hidCaptureStatusToken;
+
+    [JsonIgnore]
+    public string HidCaptureStatus
+    {
+        get => _hidCaptureStatusToken switch
+        {
+            null => AppLocalization.Get("Devices_HidStatus_Pending"),
+            ReadyHidCaptureToken => AppLocalization.Get("Devices_HidStatus_Ready"),
+            _ => _hidCaptureStatusToken
+        };
+        set
+        {
+            string? normalized = value;
+            if (string.IsNullOrEmpty(normalized) ||
+                string.Equals(normalized, AppLocalization.GetForLanguage(AppLocalization.ChineseCode, "Devices_HidStatus_Pending"), StringComparison.Ordinal) ||
+                string.Equals(normalized, AppLocalization.GetForLanguage(AppLocalization.EnglishCode, "Devices_HidStatus_Pending"), StringComparison.Ordinal))
+            {
+                normalized = null;
+            }
+            else if (string.Equals(normalized, AppLocalization.GetForLanguage(AppLocalization.ChineseCode, "Devices_HidStatus_Ready"), StringComparison.Ordinal) ||
+                     string.Equals(normalized, AppLocalization.GetForLanguage(AppLocalization.EnglishCode, "Devices_HidStatus_Ready"), StringComparison.Ordinal))
+            {
+                normalized = ReadyHidCaptureToken;
+            }
+
+            if (!string.Equals(_hidCaptureStatusToken, normalized, StringComparison.Ordinal))
+            {
+                _hidCaptureStatusToken = normalized;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureStatus _ordinaryButtonCapture;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureSource _ordinaryButtonCaptureSources;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private bool _ordinaryEtwReportTruncated;
+
+    [JsonIgnore]
+    public string OrdinaryButtonCaptureSummary
+    {
+        get
+        {
+            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.EtwStreamSilent)
+                return AppLocalization.Get(Definition.EtwSilentCaptureKey);
+            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
+                return AppLocalization.Get("Device_Capture_MissingKeyCode");
+
+            bool gatt = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Gatt);
+            if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
+                return AppLocalization.Get(gatt ? "Device_Capture_GattOnly" : "Device_Capture_Unverified");
+
+            bool hid = (OrdinaryButtonCaptureSources &
+                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
+            bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
+            if (hid && etw)
+                return AppLocalization.Get(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw");
+            if (etw)
+                return AppLocalization.Get(gatt ? "Device_Capture_EtwWithGatt" : "Device_Capture_Etw");
+            if (hid)
+            {
+                if (OrdinaryEtwReportTruncated)
+                    return AppLocalization.Get(gatt ? "Device_Capture_HidTruncatedWithGatt" : "Device_Capture_HidTruncated");
+                return AppLocalization.Get(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid");
+            }
+            if (gatt) return AppLocalization.Get("Device_Capture_GattOnly");
+            return AppLocalization.Get("Device_Capture_Other");
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasHidInfo => !string.IsNullOrEmpty(HidDevicePath);
+
+    [JsonIgnore]
+    public string HidSpecSummary => HidUsagePage != 0
+        ? AppLocalization.Format("Device_HidSpec_Format", HidUsagePage, HidUsage, HidReportLength)
+        : AppLocalization.Get("Device_HidSpec_Default");
+
+    [JsonIgnore]
+    public IRemoteDefinition Definition => RemoteCatalog.Get(ModelType);
+
+    [JsonIgnore]
+    public bool SupportsVoiceButtonMode => Definition.Capabilities.SupportsSmartToggleVoiceMode;
+
+    [JsonIgnore]
+    public string UsageGuideTitle => Definition.GetUsageGuide().Title;
+
+    [JsonIgnore]
+    public IReadOnlyList<string> UsageGuideSteps => Definition.GetUsageGuide().Steps;
+
+    [JsonIgnore]
+    public bool IsG9N9N => ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57;
+    [JsonIgnore]
+    public bool IsG9N9NLayout => ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57;
+    [JsonIgnore]
+    public bool IsGY3LELayout => ModelType == RemoteModelType.GoogleGY3LE;
+    [JsonIgnore]
+    public bool IsT1 => ModelType == RemoteModelType.T1Remote;
+    [JsonIgnore]
+    public bool IsXiaomi => !IsG9N9N && !IsT1;
+
+    public bool MatchesPhysicalDevice(RemoteDevice? other)
+    {
+        if (other == null) return false;
+        if (BluetoothAddress != 0 && other.BluetoothAddress != 0)
+        {
+            return BluetoothAddress == other.BluetoothAddress;
+        }
+        return !string.IsNullOrEmpty(Id) && string.Equals(Id, other.Id, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [JsonIgnore]
+    public string FormattedAddress
+    {
+        get
+        {
+            if (BluetoothAddress == 0) return AppLocalization.Get("Device_Address_Unknown");
+            byte[] bytes = BitConverter.GetBytes(BluetoothAddress);
+            return $"{bytes[5]:X2}:{bytes[4]:X2}:{bytes[3]:X2}:{bytes[2]:X2}:{bytes[1]:X2}:{bytes[0]:X2}";
+        }
+    }
+
+    [JsonIgnore]
+    public string ModelDisplayName => Definition.GetDisplayName();
+
+    [JsonIgnore]
+    public bool HasCustomName => RemoteDeviceNamePolicy.NormalizeAlias(CustomName) != null;
+
+    [JsonIgnore]
+    public string DefaultDisplayName => RemoteDeviceNamePolicy.ResolveDefaultDisplayName(Name, ModelDisplayName);
+
+    [JsonIgnore]
+    public string DisplayName => RemoteDeviceNamePolicy.PreferredDisplayName(CustomName, Name, ModelDisplayName);
+
+    [JsonIgnore]
+    public string CardSubtitle => HasCustomName ? DefaultDisplayName : ModelDisplayName;
+
+    [JsonIgnore]
+    public string CardSubtitleToolTip => HasCustomName && !string.Equals(DefaultDisplayName, ModelDisplayName, StringComparison.OrdinalIgnoreCase)
+        ? $"{DefaultDisplayName} · {ModelDisplayName}"
+        : CardSubtitle;
+
+    [JsonIgnore]
+    public string EditAliasAccessibilityName => AppLocalization.Format("RemoteAlias_EditForDevice", DisplayName);
+
+    [JsonIgnore]
+    public string IllustrationSource => Definition.IllustrationResourcePath;
+
+    [JsonIgnore]
+    public string VoiceModeHelp => VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle
+        ? AppLocalization.Get("Device_VoiceHelp_SmartToggle")
+        : AppLocalization.Get("Device_VoiceHelp_HoldToTalk");
+
+    internal void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(HidCaptureStatus));
+        OnPropertyChanged(nameof(OrdinaryButtonCaptureSummary));
+        OnPropertyChanged(nameof(HidSpecSummary));
+        OnPropertyChanged(nameof(FormattedAddress));
+        OnPropertyChanged(nameof(ModelDisplayName));
+        OnPropertyChanged(nameof(DefaultDisplayName));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(CardSubtitle));
+        OnPropertyChanged(nameof(CardSubtitleToolTip));
+        OnPropertyChanged(nameof(EditAliasAccessibilityName));
+        OnPropertyChanged(nameof(UsageGuideTitle));
+        OnPropertyChanged(nameof(UsageGuideSteps));
+        OnPropertyChanged(nameof(VoiceModeHelp));
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(ConnectionDisplayState));
+        OnPropertyChanged(nameof(ConnectionStatusText));
+        OnPropertyChanged(nameof(ShowConnectionFailedGuidance));
+        OnPropertyChanged(nameof(ShowWaitingForWakeGuidance));
+        OnPropertyChanged(nameof(BatteryLevel));
+        OnPropertyChanged(nameof(HardwareInformation));
+        OnPropertyChanged(nameof(DisplayHardwareInformation));
+    }
+
+    [JsonIgnore]
+    public bool IsSmartToggleMode
+    {
+        get => VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle;
+        set
+        {
+            if (value && VoiceButtonMode != G9N9NVoiceButtonMode.SmartToggle)
+            {
+                VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsHoldToTalkMode));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public bool IsHoldToTalkMode
+    {
+        get => VoiceButtonMode == G9N9NVoiceButtonMode.HoldToTalk;
+        set
+        {
+            if (value && VoiceButtonMode != G9N9NVoiceButtonMode.HoldToTalk)
+            {
+                VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsSmartToggleMode));
+            }
+        }
+    }
+
+    partial void OnVoiceButtonModeChanged(G9N9NVoiceButtonMode value)
+    {
+        OnPropertyChanged(nameof(VoiceModeHelp));
+        OnPropertyChanged(nameof(IsSmartToggleMode));
+        OnPropertyChanged(nameof(IsHoldToTalkMode));
+    }
+
+    partial void OnModelTypeChanged(RemoteModelType value)
+    {
+        OnPropertyChanged(nameof(Definition));
+        OnPropertyChanged(nameof(SupportsVoiceButtonMode));
+        OnPropertyChanged(nameof(UsageGuideTitle));
+        OnPropertyChanged(nameof(UsageGuideSteps));
+        OnPropertyChanged(nameof(IsG9N9N));
+        OnPropertyChanged(nameof(IsG9N9NLayout));
+        OnPropertyChanged(nameof(IsGY3LELayout));
+        OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsXiaomi));
+        OnPropertyChanged(nameof(IllustrationSource));
+    }
+
+    [ObservableProperty]
+    private List<ButtonMapping> _mappings = CreateDefaultMappings(RemoteModelType.Unknown);
+
+    public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>
+        ResolveButtonMapping(button, applicationPath, null, out _);
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, out bool usesApplicationOverride) =>
+        ResolveButtonMapping(button, applicationPath, null, out usesApplicationOverride);
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, string? packageFamilyName) =>
+        ResolveButtonMapping(button, applicationPath, packageFamilyName, out _);
+
+    public ButtonMapping? ResolveButtonMapping(
+        RemoteButton button,
+        string? applicationPath,
+        string? packageFamilyName,
+        out bool usesApplicationOverride)
+    {
+        var inherited = Mappings?.FirstOrDefault(mapping => mapping.Button == button);
+        var profile = ApplicationButtonProfiles.FirstOrDefault(profile =>
+            profile.Matches(applicationPath, packageFamilyName));
+        usesApplicationOverride = false;
+        if (profile == null) return inherited;
+
+        var resolved = profile.Resolve(inherited ?? new ButtonMapping { Button = button }, out usesApplicationOverride);
+        return usesApplicationOverride ? resolved : inherited;
+    }
+
+    public static RemoteModelType RefineModelTypeFromHardware(RemoteModelType current, RemoteDeviceInformation? info) =>
+        RemoteCatalog.RefineModelTypeFromHardware(current, info) ?? current;
+
+    public bool ApplyHardwareModelRefinement(RemoteDeviceInformation? info)
+    {
+        var refined = RefineModelTypeFromHardware(ModelType, info);
+        if (refined == ModelType) return false;
+
+        var targetDefinition = RemoteCatalog.Get(refined);
+        if (targetDefinition.TryMigrateMappingsOnRefinement(ModelType, Mappings, out var replacementMappings) &&
+            replacementMappings != null)
+        {
+            Mappings = replacementMappings;
+        }
+
+        ModelType = refined;
+        return true;
+    }
+
+    public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>
+        RemoteCatalog.Get(type).Capabilities.HasNativeKeyboardNavigation;
+
+    public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
+        HasNativeKeyboardNavigation(type) &&
+        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok or RemoteButton.Menu;
+
+    public static ConfiguredButtonAction GetDefaultAction(
+        RemoteModelType type,
+        RemoteButton button,
+        ButtonTrigger trigger)
+    {
+        var defaults = CreateDefaultMappings(type);
+        var match = defaults.FirstOrDefault(m => m.Button == button);
+        return match?.GetConfiguredAction(trigger).Clone() ?? ConfiguredButtonAction.Disabled;
+    }
+
+    public static List<ButtonMapping> CreateDefaultMappings(RemoteModelType type) =>
+        RemoteCatalog.Get(type).CreateDefaultMappings();
+
+    public bool UsesUsbIpCustomShortcut()
+    {
+        foreach (var mapping in Mappings ?? [])
+        {
+            if (mapping.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
+                mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
+                mapping.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
+                return true;
+        }
+        foreach (var profile in ApplicationButtonProfiles ?? [])
+        {
+            foreach (var ov in profile.Overrides ?? [])
+            {
+                if (ov.SingleClick?.UsesUsbIpKeyboard == true ||
+                    ov.DoubleClick?.UsesUsbIpKeyboard == true ||
+                    ov.LongPress?.UsesUsbIpKeyboard == true)
+                    return true;
+            }
+        }
+        return false;
+    }
+}
+
+public enum ColorMode
+{
+    System,
+    Light,
+    Dark
+}
+
+public enum ActionFeedbackDisplayMode
+{
+    All,
+    HideSuccess,
+    Off
+}
+
+public static class ActionFeedbackDisplayModeHelper
+{
+    public static ActionFeedbackDisplayMode FromFlags(bool hideAll, bool hideSuccess) =>
+        hideAll
+            ? ActionFeedbackDisplayMode.Off
+            : (hideSuccess ? ActionFeedbackDisplayMode.HideSuccess : ActionFeedbackDisplayMode.All);
+
+    public static (bool HideAll, bool HideSuccess) ToFlags(ActionFeedbackDisplayMode mode, bool currentHideSuccess) =>
+        mode switch
+        {
+            ActionFeedbackDisplayMode.All => (false, false),
+            ActionFeedbackDisplayMode.HideSuccess => (false, true),
+            ActionFeedbackDisplayMode.Off => (true, currentHideSuccess),
+            _ => (false, currentHideSuccess)
+        };
+}
+
+public class AppConfig
+{
+    public ColorMode ColorMode { get; set; } = ColorMode.System;
+    public const int DefaultVoiceAutoStopMinutes = 5;
+    public static IReadOnlyList<int> VoiceAutoStopOptions { get; } = Array.AsReadOnly(new[] { 3, 5, 10, 15, 30 });
+
+    private int _voiceAutoStopMinutes = DefaultVoiceAutoStopMinutes;
+    public int VoiceAutoStopMinutes
+    {
+        get => Volatile.Read(ref _voiceAutoStopMinutes);
+        set => Volatile.Write(ref _voiceAutoStopMinutes,
+            VoiceAutoStopOptions.Contains(value) ? value : DefaultVoiceAutoStopMinutes);
+    }
+
+    public int Version { get; set; } = 1;
+    public string Language { get; set; } = "system"; // "system", "zh-CN", "en-US"
+    public bool LaunchAtStartup { get; set; } = false;
+    public bool MinimizeToTrayOnClose { get; set; } = true;
+    public bool ReceiveUpdateNotifications { get; set; } = true;
+    public bool DiagnosticLoggingEnabled { get; set; } = true;
+    public bool HideAllActionFeedback { get; set; } = false;
+    public bool HideSuccessActionFeedback { get; set; } = true;
+    public bool HasCompletedOnboarding { get; set; } = false;
+    public bool HasSkippedOnboarding { get; set; }
+    public int NextGeneralTipIndex { get; set; } = 0;
+    [JsonIgnore]
+    public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
+
+    public InputToolConfig InputTool { get; set; } = new();
+    public BuiltInVoiceImeConfig BuiltInVoiceIme { get; set; } = new();
+    public List<RemoteDevice> Devices { get; set; } = new();
+    public string? SelectedDeviceId { get; set; }
+    public Dictionary<string, bool> AppIntegrations { get; set; } = new();
+    public List<CustomApplicationIntegration> CustomAppIntegrations { get; set; } = new();
+    public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
+
+    public bool UsesUsbIpCustomShortcut() =>
+        (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());
+}

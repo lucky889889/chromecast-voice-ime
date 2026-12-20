@@ -1,0 +1,331 @@
+﻿<UserControl x:Class="RemoteBuddy.App.Views.Pages.IntegrationsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ToolCardTemplate">
+            <Border Margin="7" Padding="16,14" CornerRadius="12">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderColorBrush}"/>
+                        <Setter Property="BorderThickness" Value="1.2"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Palette_15281C}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                <Setter Property="BorderThickness" Value="1.5"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel LastChildFill="True">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="True">
+                        <Border DockPanel.Dock="Right" Background="{DynamicResource Palette_1C3827}" BorderBrush="{DynamicResource Palette_2D6A42}" BorderThickness="1" CornerRadius="10" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"
+                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{resources:Loc Integrations_Badge_InUse}" FontSize="11" Foreground="{DynamicResource Palette_44FF88}" FontWeight="SemiBold"/>
+                        </Border>
+                        <TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,6,2">
+                            <TextBlock Text="{Binding DefaultShortcutBadge}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        </Border>
+                        <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,6,2">
+                            <TextBlock Text="{Binding ModeBadge}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </Border>
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,0,2"
+                                Visibility="{Binding RequiresUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="11" Foreground="{DynamicResource Palette_FFB347}"/>
+                        </Border>
+                    </WrapPanel>
+
+                    <TextBlock Text="{Binding Summary}"
+                               FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0"/>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,0,24">
+            <!-- Page Header -->
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Text="{resources:Loc Integrations_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <TextBlock Text="{resources:Loc Integrations_Subtitle}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="HeaderFaqLinkButton"
+                        Grid.Column="1"
+                        Style="{StaticResource HeaderLinkButtonStyle}"
+                        Content="{resources:Loc Integrations_FaqLink}"
+                        VerticalAlignment="Top"
+                        Margin="0,4,0,0"
+                        Command="{Binding OpenFaqCommand}"
+                        ToolTip="{Binding InputMethodsFaqUrl}"
+                        AutomationProperties.Name="{resources:Loc Integrations_FaqName}"/>
+            </Grid>
+
+            <!-- Unified Integration Summary Card (Shortcut Primary, Mode Secondary) -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Current Tool -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc Integrations_CurrentTool}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8"/>
+                        <TextBlock Text="{Binding CurrentToolDisplayName}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderColorBrush}" Margin="22,2"/>
+
+                    <!-- Current Settings: Shortcut First, Mode Second, Transport Third -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc Integrations_SettingsTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Shortcut -->
+                            <TextBlock Grid.Row="0" Text="{resources:Loc Integrations_ShortcutLabel}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,6"/>
+                            <Border Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource Palette_3399FF}" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="0,0,0,6">
+                                <TextBlock Text="{Binding CurrentShortcutDisplay}" Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="Consolas" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Border>
+
+                            <!-- Trigger Mode -->
+                            <TextBlock Grid.Row="1" Text="{resources:Loc Integrations_TriggerModeLabel}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,6"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CurrentTriggerModeDisplay}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,0,6"/>
+
+                            <!-- Key Transport -->
+                            <TextBlock Grid.Row="2" Text="{resources:Loc Integrations_Transport_Label}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding TransportSummaryText}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Primary Action -->
+                    <Button Grid.Column="3" Foreground="White" Padding="18,10" Margin="16,0,0,0" VerticalAlignment="Center"
+                            Background="{DynamicResource Palette_007ACC}"
+                            Command="{Binding RunWizardCommand}"
+                            FontWeight="SemiBold" FontSize="13.5"
+                            Content="{resources:Loc Integrations_RunWizardBtn}"/>
+                </Grid>
+            </Border>
+
+            <!-- Mode Compatibility Warning Banner -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding HasModeCompatibilityWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Integrations_ModeConflict_OpenWizard}"
+                            Command="{Binding RunWizardCommand}"
+                            Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                            Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ModeCompatibilityWarningText}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
+            <!-- USB/IP Virtual Keyboard Prerequisite Warning -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}"
+                            Command="{Binding OpenPermissionsCommand}"
+                            Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding UsbKeyboardStatusSummary}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Built-in AI LLM Voice IME Configuration Card (No VB-CABLE required) -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1.2" CornerRadius="10" Padding="20" Margin="0,0,0,16">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Border Background="{DynamicResource Palette_1C3827}" BorderBrush="{DynamicResource Palette_2D6A42}" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock Text="{Binding BuiltInStatusBadgeText}" FontSize="11" Foreground="{DynamicResource Palette_44FF88}" FontWeight="SemiBold"/>
+                            </Border>
+                            <Button Foreground="White" Background="{DynamicResource Palette_007ACC}" Padding="14,7" FontWeight="SemiBold"
+                                    Content="{Binding BuiltInEnableButtonText}"
+                                    Command="{Binding ActivateBuiltInLlmVoiceCommand}"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc BuiltInIme_Card_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc BuiltInIme_Card_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Quick Presets -->
+                    <WrapPanel Margin="0,4,0,12">
+                        <TextBlock Text="{resources:Loc BuiltInIme_Presets_Label}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_Offline}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyBuiltInOfflinePresetCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_DeepSeek}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyDeepSeekPolishPresetCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_MiniMax}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyMiniMaxPolishPresetCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_LocalCapsWriter}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyLocalCapsWriterPresetCommand}"/>
+                    </WrapPanel>
+
+                    <!-- ASR Provider Selector -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{resources:Loc BuiltInIme_AsrProvider_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding BuiltInAsrProviderChoices}" DisplayMemberPath="Label" SelectedValuePath="Provider"
+                                  SelectedValue="{Binding BuiltInAsrProvider, Mode=TwoWay}"/>
+                    </Grid>
+
+                    <!-- Local Offline Whisper Model Section -->
+                    <Grid Margin="0,0,0,8" Visibility="{Binding IsLocalWhisperProvider, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc BuiltInIme_LocalModel_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding LocalWhisperModelChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Id"
+                                  SelectedValue="{Binding BuiltInLocalModelId, Mode=TwoWay}" Margin="0,0,8,8"/>
+                        <Button Grid.Row="0" Grid.Column="2" Content="{resources:Loc BuiltInIme_Btn_DownloadModel}" Padding="12,5" Margin="0,0,0,8"
+                                Command="{Binding DownloadLocalWhisperModelCommand}"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{resources:Loc BuiltInIme_LocalModelPath_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding BuiltInLocalModelPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{resources:Loc BuiltInIme_LocalModelPath_Tip}" Padding="6,4" Margin="0,0,0,6"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding LocalModelFileStatusText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    </Grid>
+
+                    <!-- CapsWriter / Network ASR Section -->
+                    <Grid Margin="0,0,0,8" Visibility="{Binding IsNetworkAsrProvider, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="220"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc BuiltInIme_AsrEndpoint_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding BuiltInAsrEndpoint, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="0" Grid.Column="3" Text="{resources:Loc BuiltInIme_AsrModel_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <TextBox Grid.Row="0" Grid.Column="4" Text="{Binding BuiltInAsrModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{resources:Loc BuiltInIme_AsrKey_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" Text="{Binding BuiltInAsrApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"/>
+                    </Grid>
+
+                    <!-- Shared Hotwords -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{resources:Loc BuiltInIme_Hotwords_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding BuiltInHotwords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"/>
+                    </Grid>
+
+                    <!-- Post-process & LLM Polish -->
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+                        <CheckBox Content="{resources:Loc BuiltInIme_FilterFiller_Check}" IsChecked="{Binding BuiltInFilterFillerWords, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,20,0"/>
+                        <CheckBox Content="{resources:Loc BuiltInIme_EnableLlm_Check}" IsChecked="{Binding BuiltInLlmPolishEnabled, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,12" Visibility="{Binding BuiltInLlmPolishEnabled, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="220"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc BuiltInIme_LlmEndpoint_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding BuiltInLlmEndpoint, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="0" Grid.Column="3" Text="{resources:Loc BuiltInIme_LlmModel_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <TextBox Grid.Row="0" Grid.Column="4" Text="{Binding BuiltInLlmModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{resources:Loc BuiltInIme_LlmKey_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" Text="{Binding BuiltInLlmApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{resources:Loc BuiltInIme_LlmPrompt_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4" Text="{Binding BuiltInLlmSystemPrompt, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="96" VerticalScrollBarVisibility="Auto" Padding="6,4"/>
+                    </Grid>
+
+                    <!-- Save / Test Actions & Feedback -->
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="{resources:Loc BuiltInIme_Btn_Save}" Padding="14,6" Margin="0,0,10,0" Command="{Binding SaveBuiltInVoiceConfigCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Btn_Test}" Padding="14,6" Command="{Binding TestBuiltInVoiceConnectionCommand}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding BuiltInFeedbackMessage}"
+                               Visibility="{Binding HasBuiltInFeedback, Converter={StaticResource BoolToVisibilityConverter}}"
+                               FontSize="12" Foreground="{DynamicResource Palette_4DA6FF}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Presets Section Header & Microphone Info Strip -->
+            <TextBlock Text="{resources:Loc Integrations_SupportedTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,4,0,8"/>
+            <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                <DockPanel LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Left" Text="ⓘ" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="0,0,10,0" VerticalAlignment="Top"/>
+                    <TextBlock Text="{resources:Loc Integrations_MicSetup}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Presets Grid -->
+            <StackPanel Margin="-7,0,-7,17">
+                <ItemsControl ItemsSource="{Binding StandardToolCards}" ItemTemplate="{StaticResource ToolCardTemplate}">
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="2"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding FullWidthToolCards}" ItemTemplate="{StaticResource ToolCardTemplate}">
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                </ItemsControl>
+            </StackPanel>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,1463 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Collections.ObjectModel;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
+using RemoteBuddy.Platform.Windows.Input;
+
+namespace RemoteBuddy.App.ViewModels;
+
+public sealed class CategoryFilterItemViewModel
+{
+    public ButtonActionCategory Category { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public bool IsSelected { get; init; }
+}
+
+public sealed class ActionOptionViewModel
+{
+    public ButtonAction Action { get; init; }
+    public string DisplayName { get; init; } = string.Empty;
+    public string? ShortcutBadge { get; init; }
+    public bool HasShortcutBadge => !string.IsNullOrEmpty(ShortcutBadge);
+    public bool IsSelected { get; init; }
+    public bool IsAvailable { get; init; } = true;
+}
+
+public sealed class CustomApplicationItemViewModel
+{
+    public string Id { get; init; } = string.Empty;
+    public string DisplayName { get; init; } = string.Empty;
+    public string ExecutablePath { get; init; } = string.Empty;
+    public bool IsSelected { get; init; }
+}
+
+public partial class MappingGestureViewModel : ObservableObject
+{
+    private readonly ButtonMapping _mapping;
+    private readonly ButtonTrigger _trigger;
+    private readonly Action? _onModified;
+    private ConfiguredButtonAction _configured;
+
+    public ConfiguredButtonAction Configured => _configured;
+
+    public ButtonAction Action
+    {
+        get => _configured.Action;
+        set
+        {
+            if (_configured.Action == value) return;
+            _configured.Action = value;
+            Commit();
+        }
+    }
+
+    public string Shortcut
+    {
+        get => _configured.Shortcut ?? string.Empty;
+        set
+        {
+            string normalized = value?.Trim() ?? string.Empty;
+            if (ButtonActionCatalog.UsesShortcut(Action) && !string.IsNullOrEmpty(normalized) &&
+                !NativeInputSender.TryParseShortcut(normalized, out _, out _))
+            {
+                ShortcutValidationError = AppLocalization.Format("Mapping_ShortcutUnrecognizedFull", normalized);
+                return;
+            }
+            ShortcutValidationError = string.Empty;
+            _configured.Shortcut = string.IsNullOrEmpty(normalized) ? null : normalized;
+            Commit();
+        }
+    }
+
+    public string Text
+    {
+        get => _configured.Text ?? string.Empty;
+        set
+        {
+            _configured.Text = string.IsNullOrEmpty(value) ? null : value;
+            Commit();
+        }
+    }
+
+    public string Url
+    {
+        get => _configured.Url ?? string.Empty;
+        set
+        {
+            _configured.Url = CustomActionUrlPolicy.NormalizedInput(value);
+            Commit();
+        }
+    }
+
+    public string? ApplicationProfileId
+    {
+        get => _configured.ApplicationProfileId;
+        set
+        {
+            _configured.ApplicationProfileId = string.IsNullOrWhiteSpace(value) ? null : value;
+            Commit();
+        }
+    }
+
+    public string Arguments
+    {
+        get => _configured.Arguments ?? string.Empty;
+        set
+        {
+            _configured.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            Commit();
+        }
+    }
+
+    private string _shortcutValidationError = string.Empty;
+    public string ShortcutValidationError
+    {
+        get => _shortcutValidationError;
+        private set
+        {
+            if (SetProperty(ref _shortcutValidationError, value))
+            {
+                OnPropertyChanged(nameof(HasShortcutError));
+            }
+        }
+    }
+
+    public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
+
+    public bool ShowRepeatNeedsClickWarning =>
+        _trigger == ButtonTrigger.LongPress &&
+        Action == ButtonAction.RepeatSingleClick &&
+        !HasConfiguredSingleClick();
+
+    public bool IsConfigured => _configured.Action switch
+    {
+        ButtonAction.Disabled => false,
+        ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
+        ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
+        ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
+        ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(_configured.Text),
+        _ => true
+    };
+
+    public string DisplaySummary => ButtonActionCatalog.FormatActionSummary(
+        _mapping.Button,
+        _trigger,
+        _configured,
+        _mapping.GetConfiguredAction(ButtonTrigger.SingleClick));
+
+    public MappingGestureViewModel(ButtonMapping mapping, ButtonTrigger trigger, Action? onModified)
+    {
+        _mapping = mapping;
+        _trigger = trigger;
+        _onModified = onModified;
+        _configured = mapping.GetConfiguredAction(trigger).Clone();
+    }
+
+    public void SetConfigured(ConfiguredButtonAction configured)
+    {
+        ShortcutValidationError = string.Empty;
+        _configured = configured.Clone();
+        Commit();
+    }
+
+    public void Clear()
+    {
+        ShortcutValidationError = string.Empty;
+        _configured = ConfiguredButtonAction.Disabled;
+        Commit();
+    }
+
+    internal void NotifyRepeatDependencyChanged() => OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
+
+    internal void RefreshLocalization() => OnPropertyChanged(nameof(DisplaySummary));
+
+    private bool HasConfiguredSingleClick()
+    {
+        var single = _mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
+        return ButtonActionCatalog.CanRepeatOnHold(single);
+    }
+
+    private void Commit()
+    {
+        _configured.Normalize();
+        _mapping.SetConfiguredAction(_trigger, _configured);
+        OnPropertyChanged(nameof(Action));
+        OnPropertyChanged(nameof(Shortcut));
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(Url));
+        OnPropertyChanged(nameof(ApplicationProfileId));
+        OnPropertyChanged(nameof(Arguments));
+        OnPropertyChanged(nameof(IsConfigured));
+        OnPropertyChanged(nameof(DisplaySummary));
+        OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
+        _onModified?.Invoke();
+    }
+}
+
+public partial class MappingItemViewModel : ObservableObject
+{
+    public ButtonMapping Source { get; }
+    public string OwnerDeviceId { get; }
+    public RemoteButton Button => Source.Button;
+    public string ButtonName => GetButtonDisplayName(Button);
+
+    public MappingGestureViewModel SingleClick { get; }
+    public MappingGestureViewModel DoubleClick { get; }
+    public MappingGestureViewModel LongPress { get; }
+
+    public string SingleClickSummary => SingleClick.DisplaySummary;
+    public string DoubleClickSummary => DoubleClick.DisplaySummary;
+    public string LongPressSummary => LongPress.DisplaySummary;
+
+    public MappingItemViewModel(ButtonMapping source, Action? onModified = null, string ownerDeviceId = "")
+    {
+        Source = source;
+        OwnerDeviceId = ownerDeviceId;
+        void WrapModified()
+        {
+            OnPropertyChanged(nameof(SingleClickSummary));
+            OnPropertyChanged(nameof(DoubleClickSummary));
+            OnPropertyChanged(nameof(LongPressSummary));
+            LongPress?.NotifyRepeatDependencyChanged();
+            onModified?.Invoke();
+        }
+        SingleClick = new MappingGestureViewModel(source, ButtonTrigger.SingleClick, WrapModified);
+        DoubleClick = new MappingGestureViewModel(source, ButtonTrigger.DoubleClick, WrapModified);
+        LongPress = new MappingGestureViewModel(source, ButtonTrigger.LongPress, WrapModified);
+    }
+
+    public MappingGestureViewModel GetGesture(ButtonTrigger trigger) => trigger switch
+    {
+        ButtonTrigger.SingleClick => SingleClick,
+        ButtonTrigger.DoubleClick => DoubleClick,
+        ButtonTrigger.LongPress => LongPress,
+        _ => throw new ArgumentOutOfRangeException(nameof(trigger))
+    };
+
+    public void Clear()
+    {
+        SingleClick.Clear();
+        DoubleClick.Clear();
+        LongPress.Clear();
+    }
+
+    internal void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(ButtonName));
+        SingleClick.RefreshLocalization();
+        DoubleClick.RefreshLocalization();
+        LongPress.RefreshLocalization();
+        OnPropertyChanged(nameof(SingleClickSummary));
+        OnPropertyChanged(nameof(DoubleClickSummary));
+        OnPropertyChanged(nameof(LongPressSummary));
+    }
+
+    public static string GetButtonDisplayName(RemoteButton button) =>
+        RemoteButtonMetadata.GetDisplayName(button);
+}
+
+public partial class MappingViewModel : ObservableObject
+{
+    private readonly ConfigService _config;
+    private readonly Action<WizardMode>? _openWizard;
+    private readonly Action<string>? _navigate;
+    private readonly Func<bool> _isAdministrator;
+    private readonly Dictionary<string, List<MappingItemViewModel>> _drafts = new();
+    private readonly HashSet<RemoteButton> _activeButtons = new();
+    private IReadOnlySet<PresetApplication>? _installedAppsOverride;
+
+    public int MappingRevision { get; private set; }
+
+    [ObservableProperty]
+    private ObservableCollection<MappingItemViewModel> _currentMappings = new();
+
+    public ObservableCollection<RemoteDevice> Devices { get; } = new();
+    public bool HasDevices => Devices.Count > 0;
+
+    [ObservableProperty]
+    private RemoteDevice? _selectedDevice;
+
+    [ObservableProperty]
+    private MappingItemViewModel? _selectedMapping;
+
+    private bool _isVoiceActive;
+    public bool IsVoiceActive
+    {
+        get => _isVoiceActive;
+        set
+        {
+            if (SetProperty(ref _isVoiceActive, value))
+            {
+                CanvasStateChanged?.Invoke();
+            }
+        }
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(EditingButtonDisplayName))]
+    [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    private RemoteButton? _editingButton;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(EditingTriggerDisplayName))]
+    [NotifyPropertyChangedFor(nameof(IsEditingSingleClick))]
+    [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
+    [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
+    [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    private ButtonTrigger? _editingTrigger;
+
+    [ObservableProperty]
+    private ButtonActionCategory _selectedCategory = ButtonActionCategory.BasicKeys;
+
+    [ObservableProperty]
+    private string _customShortcutInput = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShortcutError))]
+    private string _shortcutValidationError = string.Empty;
+
+    [ObservableProperty]
+    private string _urlInput = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUrlTestFeedback))]
+    private string _urlTestFeedback = string.Empty;
+
+    [ObservableProperty]
+    private bool _isUrlTestSuccess;
+
+    [ObservableProperty]
+    private string _snippetInput = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomApplicationArgumentsInput))]
+    private string _customApplicationArgumentsInput = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCustomApplicationArgumentsExpanded;
+
+    public ObservableCollection<CategoryFilterItemViewModel> VisibleCategories { get; } = new();
+    public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
+    public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
+
+    // The common-phrase category is laid out as two groups instead of the plain action grid.
+    public ActionOptionViewModel? PhraseOpenOption =>
+        VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.OpenCommonPhrases);
+    public ActionOptionViewModel? PhraseSnippetOption =>
+        VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.TextSnippet);
+    public bool HasPhraseOpenOption => PhraseOpenOption != null;
+    public bool HasPhraseSnippetOption => PhraseSnippetOption != null;
+
+    public IReadOnlySet<RemoteButton> ActiveButtons => _activeButtons;
+
+    internal event Action<RemoteButton>? HardwareButtonPressed;
+    internal event Action? CanvasStateChanged;
+    internal event Action<ButtonAction, string?>? RequestOpenShortcutPicker;
+    internal event Action? RequestScrollEditorIntoView;
+    internal event Action? UsbKeyboardRequirementChanged;
+
+    public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
+    public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
+    public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
+    public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
+        SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
+    public bool IsNativeKeyboardLocked =>
+        EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn);
+    public bool CanRestoreEditingDefault =>
+        !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
+        (ActiveApplicationProfile is { } profile
+            ? profile.OverridesTrigger(button, trigger)
+            : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
+    public bool CanClearEditingAction => !IsNativeKeyboardLocked;
+
+    public bool IsEditingSingleClick
+    {
+        get => EditingTrigger == ButtonTrigger.SingleClick;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.SingleClick); }
+    }
+    public bool IsEditingDoubleClick
+    {
+        get => EditingTrigger == ButtonTrigger.DoubleClick;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.DoubleClick); }
+    }
+    public bool IsEditingLongPress
+    {
+        get => EditingTrigger == ButtonTrigger.LongPress;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.LongPress); }
+    }
+
+    public string EditingButtonDisplayName => EditingButton is { } b ? MappingItemViewModel.GetButtonDisplayName(b) : string.Empty;
+    public string EditingTriggerDisplayName => EditingTrigger switch
+    {
+        ButtonTrigger.SingleClick => AppLocalization.Get("Trigger_Single"),
+        ButtonTrigger.DoubleClick => AppLocalization.Get("Trigger_Double"),
+        ButtonTrigger.LongPress => AppLocalization.Get("Trigger_Long"),
+        _ => string.Empty
+    };
+
+    public ConfiguredButtonAction EditingConfiguredAction =>
+        GetEditingGesture()?.Configured ?? ConfiguredButtonAction.Disabled;
+
+    public bool IsEditingDisabled => !IsNativeKeyboardLocked && EditingConfiguredAction.Action == ButtonAction.Disabled;
+
+    public bool IsDirectPassthroughLockActive =>
+        !IsNativeKeyboardLocked &&
+        EditingButton is { } btn &&
+        EditingTrigger is { } trig &&
+        trig != ButtonTrigger.SingleClick &&
+        GetConfiguredAction(btn, ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough;
+
+    public bool ShowLongPressHoldRepeatOption =>
+        EditingTrigger == ButtonTrigger.LongPress && !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
+
+    public bool IsHoldRepeatSelected => EditingConfiguredAction.Action == ButtonAction.RepeatSingleClick;
+
+    public bool ShowRepeatNeedsClickWarning =>
+        IsHoldRepeatSelected &&
+        EditingButton is { } btn &&
+        !ButtonActionCatalog.CanRepeatOnHold(GetConfiguredAction(btn, ButtonTrigger.SingleClick));
+
+    public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
+    public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
+    public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
+    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType);
+    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType);
+    public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
+    public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
+    public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
+    public bool ShowCustomShortcutDeliveryMode => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.CustomShortcut;
+    public bool IsCustomShortcutUsbIpSupported =>
+        !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut) &&
+        UsbIpKeyboard.TryEncodeShortcut(EditingConfiguredAction.Shortcut, out _, out _);
+    public bool UseUsbIpForCustomShortcut
+    {
+        get => EditingConfiguredAction.Action == ButtonAction.CustomShortcut &&
+               EditingConfiguredAction.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;
+        set
+        {
+            if (IsNativeKeyboardLocked || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
+            if (value && (string.IsNullOrWhiteSpace(gesture.Configured.Shortcut) ||
+                !UsbIpKeyboard.TryEncodeShortcut(gesture.Configured.Shortcut, out _, out _)))
+                return;
+            var desired = value ? ShortcutDeliveryMode.UsbIpKeyboard : ShortcutDeliveryMode.Standard;
+            if (gesture.Configured.DeliveryMode == desired) return;
+            var next = gesture.Configured.Clone();
+            next.DeliveryMode = desired;
+            gesture.SetConfigured(next);
+            NotifyEditorProperties();
+        }
+    }
+    public string CustomShortcutUsbIpHelpText => !HasCustomShortcutValue || IsCustomShortcutUsbIpSupported
+        ? AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpHelp")
+        : AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpUnsupported");
+    public bool ShowCustomShortcutUsbIpAdminHint =>
+        ShowCustomShortcutDeliveryMode && UseUsbIpForCustomShortcut && !_isAdministrator();
+    public bool ShowTemporaryVoiceShortcutHelp => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.TemporaryVoiceShortcut;
+    public bool TemporaryVoiceShortcutMatchesDefault => ShowTemporaryVoiceShortcutHelp &&
+        NativeInputSender.AreShortcutsEquivalent(EditingConfiguredAction.Shortcut, _config.Current.InputTool.Shortcut);
+    public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
+    public bool ShowTextSnippetEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases && EditingConfiguredAction.Action == ButtonAction.TextSnippet;
+    public bool ShowCustomApplicationEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Applications && EditingConfiguredAction.Action == ButtonAction.OpenCustomApplication;
+
+    public string CustomShortcutDisplay =>
+        string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut)
+            ? AppLocalization.Get("Mapping_CustomShortcut_None")
+            : EditingConfiguredAction.Shortcut!;
+
+    public bool HasCustomShortcutValue => !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut);
+
+    public bool HasUrlInput => !string.IsNullOrWhiteSpace(UrlInput);
+    public bool IsUrlValid => CustomActionUrlPolicy.TryValidateUrl(UrlInput, out _);
+    public bool ShowInvalidUrlHint => HasUrlInput && !IsUrlValid;
+
+    public CustomApplicationProfile? SelectedCustomApplication =>
+        EditingConfiguredAction.ApplicationProfileId is { } id
+            ? _config.Current.CustomApplications.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal))
+            : null;
+
+    public bool HasSelectedCustomApplication => SelectedCustomApplication != null;
+    public bool CanEditCustomApplicationArguments => SelectedCustomApplication is { ApplicationUserModelId: null };
+    public bool HasCustomApplicationArgumentsInput => !string.IsNullOrWhiteSpace(CustomApplicationArgumentsInput);
+
+    public string TriggerTimingHint => EditingTrigger switch
+    {
+        ButtonTrigger.DoubleClick when EditingConfiguredAction.Action != ButtonAction.Disabled =>
+            AppLocalization.Get("Mapping_Timing_Double"),
+        ButtonTrigger.LongPress when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick) =>
+            AppLocalization.Get("Mapping_Timing_Long"),
+        ButtonTrigger.SingleClick => AppLocalization.Get("Mapping_Timing_Single"),
+        _ => string.Empty
+    };
+
+    public bool IsTriggerTimingWarning =>
+        (EditingTrigger == ButtonTrigger.DoubleClick && EditingConfiguredAction.Action != ButtonAction.Disabled) ||
+        (EditingTrigger == ButtonTrigger.LongPress && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick));
+
+    public bool HasTriggerTimingHint => !string.IsNullOrEmpty(TriggerTimingHint);
+
+    public bool IsG9N9N => SelectedDevice?.ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57;
+    public bool IsG9N9NLayout => SelectedDevice?.ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57;
+    public bool IsGY3LELayout => SelectedDevice?.ModelType == RemoteModelType.GoogleGY3LE;
+    public bool IsT1 => SelectedDevice?.ModelType == RemoteModelType.T1Remote;
+    public bool IsXiaomi => SelectedDevice != null && !IsG9N9N && !IsT1;
+
+    public string DeviceNote => SelectedDevice == null
+        ? AppLocalization.Get("Mapping_DeviceNote_Empty")
+        : SelectedDevice.Definition.GetMappingDeviceNote();
+
+    public string MappingNotice => SelectedDevice?.Definition.GetMappingNotice() ?? string.Empty;
+    public bool HasMappingNotice => !string.IsNullOrEmpty(MappingNotice);
+
+    public string ButtonMappingFaqUrl => AppLinks.ButtonMappingFaqUrl;
+
+    internal void RefreshLocalization()
+    {
+        RefreshApplicationScopes(SelectedApplicationScope?.Profile);
+        RefreshAvailableApplicationPlaceholder();
+        foreach (var item in CurrentMappings)
+            item.RefreshLocalization();
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+        OnPropertyChanged(nameof(DeviceNote));
+        OnPropertyChanged(nameof(MappingNotice));
+        OnPropertyChanged(nameof(HasMappingNotice));
+        OnPropertyChanged(nameof(EditingButtonDisplayName));
+        OnPropertyChanged(nameof(EditingTriggerDisplayName));
+        OnPropertyChanged(nameof(RestoreEditingActionLabel));
+        OnPropertyChanged(nameof(ButtonMappingFaqUrl));
+        CanvasStateChanged?.Invoke();
+    }
+
+    public MappingViewModel(ConfigService config) : this(config, null, null, null)
+    {
+    }
+
+    public MappingViewModel(
+        ConfigService config,
+        Action<WizardMode>? openWizard,
+        Action<string>? navigate = null,
+        Func<bool>? isAdministrator = null)
+    {
+        _config = config;
+        _openWizard = openWizard;
+        _navigate = navigate;
+        _isAdministrator = isAdministrator ?? RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator;
+        SyncDevicesCollection();
+        _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
+        // Application enumeration is deferred until the mapping page is first
+        // shown (EnsureApplicationsLoaded). Doing it here would block startup:
+        // PackageManager + manifest XML + registry + Process.GetProcesses().
+        RefreshApplicationScopes();
+        LoadMappings();
+        OnPropertyChanged(nameof(DeviceNote));
+        OnPropertyChanged(nameof(MappingNotice));
+        OnPropertyChanged(nameof(HasMappingNotice));
+        OnPropertyChanged(nameof(IsG9N9N));
+        OnPropertyChanged(nameof(IsG9N9NLayout));
+        OnPropertyChanged(nameof(IsGY3LELayout));
+        OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsXiaomi));
+    }
+
+    internal void SetInstalledApplicationsForTest(IReadOnlySet<PresetApplication>? installedApps)
+    {
+        _installedAppsOverride = installedApps;
+        RefreshEditorCollections();
+    }
+
+    private bool _isSyncingDevices;
+    private bool _isSyncingSubEditorInputs;
+
+    [RelayCommand]
+    public void AddDevice() => _openWizard?.Invoke(WizardMode.DeviceOnly);
+
+    [RelayCommand]
+    public void OpenCommonPhrases() => _navigate?.Invoke("CommonPhrases");
+
+    [RelayCommand]
+    public void OpenVoiceIntegration() => _navigate?.Invoke("Integrations");
+
+    internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
+
+    [RelayCommand]
+    public void OpenFaq() => OpenUrlAction(AppLinks.ButtonMappingFaqUrl);
+
+    partial void OnSelectedDeviceChanged(RemoteDevice? value)
+    {
+        EditingButton = null;
+        EditingTrigger = null;
+        RefreshApplicationScopes();
+        OnPropertyChanged(nameof(DeviceNote));
+        OnPropertyChanged(nameof(MappingNotice));
+        OnPropertyChanged(nameof(HasMappingNotice));
+        OnPropertyChanged(nameof(IsG9N9N));
+        OnPropertyChanged(nameof(IsG9N9NLayout));
+        OnPropertyChanged(nameof(IsGY3LELayout));
+        OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsXiaomi));
+        if (!_isSyncingDevices)
+        {
+            LoadMappings();
+        }
+    }
+
+    partial void OnCustomShortcutInputChanged(string value)
+    {
+        if (_isSyncingSubEditorInputs || !ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action)) return;
+        string trimmed = value?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
+        {
+            ShortcutValidationError = AppLocalization.Format("Mapping_ShortcutUnrecognizedFull", trimmed);
+            return;
+        }
+        ShortcutValidationError = string.Empty;
+        if (GetEditingGesture() is { } gesture)
+        {
+            var next = gesture.Configured.Clone();
+            next.Shortcut = string.IsNullOrEmpty(trimmed) ? null : trimmed;
+            if (next.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard &&
+                (string.IsNullOrEmpty(trimmed) || !UsbIpKeyboard.TryEncodeShortcut(trimmed, out _, out _)))
+            {
+                next.DeliveryMode = ShortcutDeliveryMode.Standard;
+            }
+            gesture.SetConfigured(next);
+            NotifyEditorProperties();
+        }
+    }
+
+    partial void OnUrlInputChanged(string value)
+    {
+        if (_isSyncingSubEditorInputs) return;
+        UrlTestFeedback = string.Empty;
+        if (GetEditingGesture() is { } gesture && gesture.Action == ButtonAction.OpenUrl)
+        {
+            var next = gesture.Configured.Clone();
+            next.Url = CustomActionUrlPolicy.NormalizedInput(value);
+            gesture.SetConfigured(next);
+        }
+        OnPropertyChanged(nameof(HasUrlInput));
+        OnPropertyChanged(nameof(IsUrlValid));
+        OnPropertyChanged(nameof(ShowInvalidUrlHint));
+    }
+
+    partial void OnSnippetInputChanged(string value)
+    {
+        if (_isSyncingSubEditorInputs) return;
+        if (GetEditingGesture() is { } gesture && gesture.Action == ButtonAction.TextSnippet)
+        {
+            var next = gesture.Configured.Clone();
+            next.Text = string.IsNullOrEmpty(value) ? null : value;
+            gesture.SetConfigured(next);
+        }
+    }
+
+    partial void OnCustomApplicationArgumentsInputChanged(string value)
+    {
+        if (_isSyncingSubEditorInputs) return;
+        if (GetEditingGesture() is { } gesture && gesture.Action == ButtonAction.OpenCustomApplication)
+        {
+            var next = gesture.Configured.Clone();
+            next.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            gesture.SetConfigured(next);
+        }
+    }
+
+
+    [RelayCommand]
+    public void SelectButton(string buttonName)
+    {
+        if (Enum.TryParse<RemoteButton>(buttonName, out var btn))
+        {
+            var match = CurrentMappings.FirstOrDefault(m => m.Button == btn);
+            if (match != null)
+            {
+                SelectedMapping = match;
+                CanvasStateChanged?.Invoke();
+            }
+        }
+    }
+
+    public void SelectButton(RemoteButton button)
+    {
+        var match = CurrentMappings.FirstOrDefault(m => m.Button == button);
+        if (match != null)
+        {
+            SelectedMapping = match;
+            CanvasStateChanged?.Invoke();
+        }
+    }
+
+    public void BeginEdit(RemoteButton button, ButtonTrigger trigger) =>
+        BeginEdit(button, trigger, scrollIntoView: true);
+
+    private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
+    {
+        SelectButton(button);
+        EditingButton = button;
+        EditingTrigger = trigger;
+
+        var configured = GetConfiguredAction(button, trigger);
+        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger);
+        var category = ButtonActionCatalog.GetCategory(configured.Action);
+        if (configured.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick)
+        {
+            SelectedCategory = ButtonActionCategory.BasicKeys;
+        }
+        else if (visibleFilters.Contains(category))
+        {
+            SelectedCategory = category;
+        }
+        else
+        {
+            SelectedCategory = ButtonActionCategory.BasicKeys;
+        }
+
+        SyncSubEditorInputs(configured);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+        if (scrollIntoView)
+        {
+            RequestScrollEditorIntoView?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    public void SwitchEditingTrigger(ButtonTrigger trigger)
+    {
+        if (EditingButton is not { } btn || EditingTrigger == trigger) return;
+        BeginEdit(btn, trigger, scrollIntoView: false);
+    }
+
+    [RelayCommand]
+    public void CloseEditor()
+    {
+        EditingButton = null;
+        EditingTrigger = null;
+        ShortcutValidationError = string.Empty;
+        UrlTestFeedback = string.Empty;
+        NotifyEditorProperties();
+        CanvasStateChanged?.Invoke();
+    }
+
+    [RelayCommand]
+    public void SelectCategory(ButtonActionCategory category)
+    {
+        if (SelectedCategory == category) return;
+        SelectedCategory = category;
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void SelectAction(ButtonAction action)
+    {
+        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+
+        if (ButtonActionCatalog.UsesShortcut(action))
+        {
+            if (gesture.Action == action && !string.IsNullOrWhiteSpace(gesture.Configured.Shortcut))
+            {
+                return;
+            }
+            RequestOpenShortcutPicker?.Invoke(action, null);
+            return;
+        }
+
+        var updated = gesture.Configured.Clone();
+        updated.Action = action;
+        gesture.SetConfigured(updated);
+        SyncSubEditorInputs(updated);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void SelectHoldRepeat()
+    {
+        if (IsNativeKeyboardLocked || EditingTrigger != ButtonTrigger.LongPress) return;
+        SelectAction(ButtonAction.RepeatSingleClick);
+    }
+
+    [RelayCommand]
+    public void RestoreDefaultAction()
+    {
+        if (IsNativeKeyboardLocked || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
+        if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
+        if (GetEditingGesture() is not { } gesture) return;
+
+        var def = IsApplicationMapping
+            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
+            : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
+        gesture.SetConfigured(def);
+        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig);
+        var targetCat = ButtonActionCatalog.GetCategory(def.Action);
+        SelectedCategory = def.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick
+            ? ButtonActionCategory.BasicKeys
+            : (visibleFilters.Contains(targetCat) ? targetCat : ButtonActionCategory.BasicKeys);
+
+        SyncSubEditorInputs(def);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void ClearEditingAction()
+    {
+        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        gesture.Clear();
+        SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void OpenShortcutPicker()
+    {
+        if (IsNativeKeyboardLocked) return;
+        var current = EditingConfiguredAction;
+        if (ButtonActionCatalog.UsesShortcut(current.Action)) RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut);
+    }
+
+    public void ApplyCustomShortcut(string? shortcut, ButtonAction? action = null, ShortcutDeliveryMode? deliveryMode = null)
+    {
+        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
+        if (!ButtonActionCatalog.UsesShortcut(targetAction)) return;
+        string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
+        if (normalized != null && !NativeInputSender.TryParseShortcut(normalized, out _, out _))
+        {
+            ShortcutValidationError = AppLocalization.Format("Mapping_ShortcutUnrecognized", normalized);
+            return;
+        }
+        ShortcutValidationError = string.Empty;
+        SelectedCategory = ButtonActionCategory.Custom;
+        var candidateMode = deliveryMode ?? (gesture.Action == ButtonAction.CustomShortcut
+            ? gesture.Configured.DeliveryMode
+            : ShortcutDeliveryMode.Standard);
+        var resolvedMode = targetAction == ButtonAction.CustomShortcut &&
+                           candidateMode == ShortcutDeliveryMode.UsbIpKeyboard &&
+                           normalized != null &&
+                           UsbIpKeyboard.TryEncodeShortcut(normalized, out _, out _)
+            ? ShortcutDeliveryMode.UsbIpKeyboard
+            : ShortcutDeliveryMode.Standard;
+        var next = new ConfiguredButtonAction
+        {
+            Action = targetAction,
+            Shortcut = normalized,
+            DeliveryMode = resolvedMode
+        };
+        gesture.SetConfigured(next);
+        SyncSubEditorInputs(next);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void ClearCustomShortcut()
+    {
+        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        ShortcutValidationError = string.Empty;
+        var next = gesture.Configured.Clone();
+        next.Shortcut = null;
+        next.DeliveryMode = ShortcutDeliveryMode.Standard;
+        gesture.SetConfigured(next);
+        SyncSubEditorInputs(next);
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void ApplySettingsUrlTemplate()
+    {
+        UrlInput = "ms-settings:bluetooth";
+    }
+
+    [RelayCommand]
+    public void ClearUrl()
+    {
+        UrlInput = string.Empty;
+        UrlTestFeedback = string.Empty;
+    }
+
+    [RelayCommand]
+    public void TestOpenUrl()
+    {
+        string? failure = null;
+        bool ok = WindowsApplicationLauncher.OpenUrl(UrlInput, reason => failure = reason);
+        IsUrlTestSuccess = ok;
+        UrlTestFeedback = ok
+            ? AppLocalization.Get("Mapping_UrlTest_Opened")
+            : failure ?? AppLocalization.Get("Mapping_UrlTest_Failed");
+    }
+
+    public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
+    {
+        if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
+        string normalizedPath = executablePath.Trim();
+        var applications = _config.Current.CustomApplications;
+        var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
+            string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase));
+        existing ??= applications.FirstOrDefault(a => a.ApplicationUserModelId == null &&
+            string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
+
+        string profileId;
+        if (existing != null)
+        {
+            if (existing.ApplicationUserModelId == null && applicationUserModelId != null)
+                _config.Update(_ => existing.ApplicationUserModelId = applicationUserModelId);
+            profileId = existing.Id;
+        }
+        else
+        {
+            string displayName = catalogName ?? Path.GetFileNameWithoutExtension(normalizedPath);
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = normalizedPath;
+            var profile = new CustomApplicationProfile
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                DisplayName = displayName,
+                ExecutablePath = normalizedPath,
+                ApplicationUserModelId = applicationUserModelId
+            };
+            _config.Update(cfg => cfg.CustomApplications.Add(profile));
+            profileId = profile.Id;
+        }
+
+        SelectCustomApplication(profileId);
+    }
+
+    [RelayCommand]
+    public void SelectCustomApplication(string profileId)
+    {
+        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        var targetProfile = _config.Current.CustomApplications
+            .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
+        var next = gesture.Configured.Clone();
+        bool switchedProfile = !string.Equals(next.ApplicationProfileId, profileId, StringComparison.Ordinal);
+        next.Action = ButtonAction.OpenCustomApplication;
+        next.ApplicationProfileId = profileId;
+        if (switchedProfile || targetProfile?.ApplicationUserModelId != null)
+        {
+            next.Arguments = null;
+        }
+        gesture.SetConfigured(next);
+        SyncSubEditorInputs(next);
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void ClearCustomApplicationArguments()
+    {
+        CustomApplicationArgumentsInput = string.Empty;
+    }
+
+    [RelayCommand]
+    public void DeleteCustomApplication(string profileId)
+    {
+        _config.Update(cfg => cfg.CustomApplications.RemoveAll(a => a.Id == profileId));
+        if (EditingConfiguredAction.ApplicationProfileId == profileId && GetEditingGesture() is { } gesture)
+        {
+            var next = gesture.Configured.Clone();
+            next.ApplicationProfileId = null;
+            next.Arguments = null;
+            gesture.SetConfigured(next);
+            SyncSubEditorInputs(next);
+        }
+        RefreshEditorCollections();
+        NotifyEditorProperties();
+    }
+
+    [RelayCommand]
+    public void TestCustomApplication()
+    {
+        if (SelectedCustomApplication is { } profile)
+        {
+            WindowsApplicationLauncher.LaunchOrActivateCustom(profile, EditingConfiguredAction.Arguments);
+        }
+    }
+
+    public ConfiguredButtonAction GetConfiguredAction(RemoteButton button, ButtonTrigger trigger)
+    {
+        var item = CurrentMappings.FirstOrDefault(m => m.Button == button);
+        return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.Disabled;
+    }
+
+    public string GetActionSummary(RemoteButton button, ButtonTrigger trigger, bool detailed = false)
+    {
+        var configured = GetConfiguredAction(button, trigger);
+        var single = GetConfiguredAction(button, ButtonTrigger.SingleClick);
+        return ButtonActionCatalog.FormatActionSummary(
+            button,
+            trigger,
+            configured,
+            single,
+            ResolveCustomApplicationName,
+            detailed,
+            SelectedDevice?.ModelType);
+    }
+
+    private string? ResolveCustomApplicationName(string? profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return null;
+        return _config.Current.CustomApplications
+            .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal))
+            ?.DisplayName;
+    }
+
+    internal void NotifyHardwarePress(RemoteButton button) => NotifyHardwareButtonState(button, isDown: true);
+
+    internal void NotifyHardwareButtonState(RemoteButton button, bool isDown)
+    {
+        if (isDown)
+        {
+            _activeButtons.Add(button);
+            SelectButton(button);
+            HardwareButtonPressed?.Invoke(button);
+        }
+        else
+        {
+            _activeButtons.Remove(button);
+        }
+        CanvasStateChanged?.Invoke();
+    }
+
+    [RelayCommand]
+    public void ClearSelectedMapping()
+    {
+        if (SelectedMapping != null && !IsNativeKeyboardPassthrough(SelectedMapping.Button))
+        {
+            SelectedMapping.Clear();
+            SaveMappings();
+            RefreshEditorCollections();
+            NotifyEditorProperties();
+        }
+    }
+
+    public void ResetToDefaults()
+    {
+        if (IsApplicationMapping) return;
+        var selectedDev = SelectedDevice;
+        if (selectedDev != null && _config.Current.Devices.Contains(selectedDev))
+        {
+            var defaults = RemoteDevice.CreateDefaultMappings(selectedDev.ModelType);
+            _drafts.Remove(selectedDev.Id);
+            _config.Update(cfg =>
+            {
+                if (cfg.Devices.Contains(selectedDev))
+                {
+                    selectedDev.Mappings = defaults;
+                }
+            });
+            UsbKeyboardRequirementChanged?.Invoke();
+            EditingButton = null;
+            EditingTrigger = null;
+            LoadMappings();
+            NotifyEditorProperties();
+        }
+    }
+
+    public void SyncSelectedDeviceWithConfig()
+    {
+        SyncDevicesCollection();
+        var targetId = _config.Current.SelectedDeviceId;
+        if (!string.IsNullOrEmpty(targetId))
+        {
+            var match = Devices.FirstOrDefault(d => d.Id == targetId);
+            if (match != null)
+            {
+                if (SelectedDevice == null || SelectedDevice.Id != match.Id)
+                {
+                    SelectedDevice = match;
+                }
+                else
+                {
+                    // The wizard may re-save the same device with a different set of
+                    // application profiles; keep the scope dropdown in sync.
+                    RefreshApplicationScopes();
+                    LoadMappings();
+                }
+                return;
+            }
+        }
+        else if (SelectedDevice == null && Devices.Count > 0)
+        {
+            SelectedDevice = Devices[0];
+            return;
+        }
+    }
+
+    public void SyncDeviceOrder() => SyncDevicesCollection();
+
+    private void SyncDevicesCollection()
+    {
+        if (_isSyncingDevices) return;
+        _isSyncingDevices = true;
+        try
+        {
+            var desired = RemoteDeviceNamePolicy.PrioritizeConnected(
+                ConfigService.DeduplicateDevices(_config.Current.Devices, _config.Current.SelectedDeviceId),
+                d => d.IsConnected);
+            var configuredIds = desired.Select(d => d.Id).ToHashSet();
+
+            foreach (var staleId in _drafts.Keys.Where(id => !configuredIds.Contains(id)).ToArray())
+            {
+                _drafts.Remove(staleId);
+            }
+
+            for (int i = Devices.Count - 1; i >= 0; i--)
+            {
+                if (!desired.Contains(Devices[i]))
+                {
+                    Devices.RemoveAt(i);
+                }
+            }
+
+            for (int targetIndex = 0; targetIndex < desired.Count; targetIndex++)
+            {
+                var item = desired[targetIndex];
+                int currentIndex = Devices.IndexOf(item);
+                if (currentIndex < 0)
+                {
+                    Devices.Insert(targetIndex, item);
+                }
+                else if (currentIndex != targetIndex)
+                {
+                    Devices.Move(currentIndex, targetIndex);
+                }
+            }
+
+            OnPropertyChanged(nameof(HasDevices));
+        }
+        finally
+        {
+            _isSyncingDevices = false;
+        }
+    }
+
+    public void SyncWithDevices()
+    {
+        SyncDevicesCollection();
+        if (SelectedDevice != null && !_config.Current.Devices.Contains(SelectedDevice))
+        {
+            var replacement = !string.IsNullOrEmpty(_config.Current.SelectedDeviceId)
+                ? Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId)
+                : null;
+            SelectedDevice = replacement ?? Devices.FirstOrDefault();
+            if (SelectedDevice == null)
+            {
+                LoadMappings();
+            }
+            return;
+        }
+        LoadMappings();
+        OnPropertyChanged(nameof(DeviceNote));
+        OnPropertyChanged(nameof(IsG9N9N));
+        OnPropertyChanged(nameof(IsG9N9NLayout));
+        OnPropertyChanged(nameof(IsGY3LELayout));
+        OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsXiaomi));
+    }
+
+    public void LoadMappings()
+    {
+        SyncDevicesCollection();
+        CurrentMappings.Clear();
+
+        if (SelectedDevice != null && !_config.Current.Devices.Contains(SelectedDevice))
+        {
+            SelectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId)
+                ?? Devices.FirstOrDefault();
+            return;
+        }
+
+        if (SelectedDevice == null && Devices.Count > 0)
+        {
+            SelectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId)
+                ?? Devices[0];
+            return;
+        }
+
+        var selectedDev = SelectedDevice;
+        if (selectedDev != null)
+        {
+            var profile = ActiveApplicationProfile;
+            var ownerMappings = selectedDev.Mappings ?? [];
+            var buttons = GetSupportedButtonsForModel(selectedDev.ModelType, ownerMappings);
+            if (profile == null && _drafts.TryGetValue(selectedDev.Id, out var draft))
+            {
+                if (draft.Select(item => item.Button).SequenceEqual(buttons))
+                {
+                    foreach (var item in draft) CurrentMappings.Add(item);
+                    SelectedMapping = CurrentMappings.FirstOrDefault(m => m.Button == RemoteButton.Ok)
+                        ?? CurrentMappings.FirstOrDefault();
+                    CanvasStateChanged?.Invoke();
+                    return;
+                }
+                _drafts.Remove(selectedDev.Id);
+            }
+
+            if (selectedDev.Mappings == null || selectedDev.Mappings.Count == 0)
+            {
+                var defaults = RemoteDevice.CreateDefaultMappings(selectedDev.ModelType);
+                _config.Update(cfg =>
+                {
+                    if (cfg.Devices.Contains(selectedDev))
+                    {
+                        selectedDev.Mappings = defaults;
+                    }
+                });
+                ownerMappings = selectedDev.Mappings ?? [];
+            }
+
+            var owner = selectedDev;
+            foreach (var button in buttons)
+            {
+                var mapping = ownerMappings.FirstOrDefault(m => m.Button == button)
+                    ?? new ButtonMapping { Button = button };
+                if (profile != null) mapping = profile.Resolve(mapping).Clone();
+                mapping.MigrateLegacyIfNeeded();
+                CurrentMappings.Add(new MappingItemViewModel(mapping, profile == null
+                    ? () => OnMappingItemModified(owner)
+                    : () => SaveApplicationMapping(owner, profile, mapping), owner.Id));
+            }
+            if (profile == null) _drafts[owner.Id] = CurrentMappings.ToList();
+        }
+
+        SelectedMapping = CurrentMappings.FirstOrDefault(m => m.Button == RemoteButton.Ok)
+            ?? CurrentMappings.FirstOrDefault();
+        CanvasStateChanged?.Invoke();
+    }
+
+    private static RemoteButton[] GetSupportedButtonsForModel(RemoteModelType modelType, IReadOnlyList<ButtonMapping> ownerMappings)
+    {
+        return modelType switch
+        {
+            RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 or RemoteModelType.Unknown =>
+                [
+                    RemoteButton.Power, RemoteButton.Up, RemoteButton.Left, RemoteButton.Ok, RemoteButton.Right, RemoteButton.Down,
+                    RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.LiveTv
+                ],
+            RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57 =>
+                [
+                    RemoteButton.Power, RemoteButton.Up, RemoteButton.Left, RemoteButton.Ok, RemoteButton.Right, RemoteButton.Down,
+                    RemoteButton.Back, RemoteButton.Home, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute,
+                    RemoteButton.YouTube, RemoteButton.Netflix, RemoteButton.Input
+                ],
+            RemoteModelType.GoogleGY3LE =>
+                [
+                    RemoteButton.Power, RemoteButton.Up, RemoteButton.Left, RemoteButton.Ok, RemoteButton.Right, RemoteButton.Down,
+                    RemoteButton.Back, RemoteButton.Home, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute,
+                    RemoteButton.YouTube, RemoteButton.Netflix, RemoteButton.Custom
+                ],
+            RemoteModelType.T1Remote =>
+                [
+                    RemoteButton.Power, RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu,
+                    RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute
+                ],
+            _ => ownerMappings.Select(m => m.Button).ToArray()
+        };
+    }
+
+    private void OnMappingItemModified(RemoteDevice ownerDevice)
+    {
+        if (!_config.Current.Devices.Contains(ownerDevice))
+        {
+            _drafts.Remove(ownerDevice.Id);
+            return;
+        }
+
+        if (!_drafts.TryGetValue(ownerDevice.Id, out var ownerDraft))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(SelectedDevice, ownerDevice))
+        {
+            MappingRevision++;
+            OnPropertyChanged(nameof(MappingRevision));
+            CanvasStateChanged?.Invoke();
+        }
+
+        var visibleButtons = ownerDraft.Select(i => i.Button).ToHashSet();
+        var merged = (ownerDevice.Mappings ?? []).Where(m => !visibleButtons.Contains(m.Button))
+            .Concat(ownerDraft.Select(i => i.Source)).ToList();
+        _config.Update(cfg =>
+        {
+            if (cfg.Devices.Contains(ownerDevice))
+            {
+                ownerDevice.Mappings = merged;
+            }
+        });
+        UsbKeyboardRequirementChanged?.Invoke();
+    }
+
+    [RelayCommand]
+    public void SaveMappings()
+    {
+        if (IsApplicationMapping) return;
+        var selectedDev = SelectedDevice;
+        if (selectedDev != null && _config.Current.Devices.Contains(selectedDev))
+        {
+            var sourceItems = _drafts.TryGetValue(selectedDev.Id, out var draft) ? draft : CurrentMappings.ToList();
+            var visibleButtons = sourceItems.Select(i => i.Button).ToHashSet();
+            var merged = (selectedDev.Mappings ?? []).Where(m => !visibleButtons.Contains(m.Button))
+                .Concat(sourceItems.Select(i => i.Source)).ToList();
+            _config.Update(cfg =>
+            {
+                if (cfg.Devices.Contains(selectedDev))
+                {
+                    selectedDev.Mappings = merged;
+                }
+            });
+            UsbKeyboardRequirementChanged?.Invoke();
+        }
+    }
+
+    private MappingGestureViewModel? GetEditingGesture()
+    {
+        if (EditingButton is not { } btn || EditingTrigger is not { } trig) return null;
+        return CurrentMappings.FirstOrDefault(m => m.Button == btn)?.GetGesture(trig);
+    }
+
+    private void SyncSubEditorInputs(ConfiguredButtonAction configured)
+    {
+        _isSyncingSubEditorInputs = true;
+        try
+        {
+            CustomShortcutInput = configured.Shortcut ?? string.Empty;
+            ShortcutValidationError = string.Empty;
+
+            UrlInput = configured.Url ?? string.Empty;
+            UrlTestFeedback = string.Empty;
+            OnPropertyChanged(nameof(HasUrlInput));
+            OnPropertyChanged(nameof(IsUrlValid));
+            OnPropertyChanged(nameof(ShowInvalidUrlHint));
+
+            SnippetInput = configured.Text ?? string.Empty;
+
+            CustomApplicationArgumentsInput = configured.Arguments ?? string.Empty;
+            IsCustomApplicationArgumentsExpanded = !string.IsNullOrWhiteSpace(configured.Arguments);
+            OnPropertyChanged(nameof(HasCustomApplicationArgumentsInput));
+        }
+        finally
+        {
+            _isSyncingSubEditorInputs = false;
+        }
+    }
+
+    private void RefreshEditorCollections()
+    {
+        VisibleCategories.Clear();
+        VisibleActionOptions.Clear();
+        CustomApplications.Clear();
+
+        if (EditingButton is not { } btn || EditingTrigger is not { } trig || IsNativeKeyboardLocked) return;
+
+        var modelType = SelectedDevice?.ModelType;
+        var visibleCats = ButtonActionCatalog.GetVisibleCategories(btn, trig, modelType);
+        if (!visibleCats.Contains(SelectedCategory))
+        {
+            SelectedCategory = ButtonActionCategory.BasicKeys;
+        }
+
+        foreach (var cat in visibleCats)
+        {
+            VisibleCategories.Add(new CategoryFilterItemViewModel
+            {
+                Category = cat,
+                Title = ButtonActionCatalog.GetCategoryDisplayName(cat),
+                IsSelected = cat == SelectedCategory
+            });
+        }
+
+        var installedApps = _installedAppsOverride ?? WindowsApplicationLauncher.DetectInstalledPresetApplications();
+        var currentAction = EditingConfiguredAction.Action;
+        var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig, modelType);
+
+        foreach (var action in pickerActions.Where(a => ButtonActionCatalog.GetCategory(a) == SelectedCategory))
+        {
+            var preset = ButtonActionCatalog.GetPresetApplication(action);
+            bool available = preset == null || installedApps.Contains(preset.Value);
+            string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
+            string? badge = action == ButtonAction.DirectPassthrough
+                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType)
+                : ButtonActionCatalog.GetShortcutBadge(action);
+            VisibleActionOptions.Add(new ActionOptionViewModel
+            {
+                Action = action,
+                DisplayName = title,
+                ShortcutBadge = badge,
+                IsSelected = currentAction == action,
+                IsAvailable = available
+            });
+        }
+
+        string? selectedProfileId = EditingConfiguredAction.ApplicationProfileId;
+        foreach (var profile in _config.Current.CustomApplications)
+        {
+            CustomApplications.Add(new CustomApplicationItemViewModel
+            {
+                Id = profile.Id,
+                DisplayName = profile.DisplayName,
+                ExecutablePath = profile.ExecutablePath,
+                IsSelected = string.Equals(profile.Id, selectedProfileId, StringComparison.Ordinal)
+            });
+        }
+    }
+
+    private void NotifyEditorProperties()
+    {
+        OnPropertyChanged(nameof(EditingTriggerDisplayName));
+        OnPropertyChanged(nameof(IsEditingSingleClick));
+        OnPropertyChanged(nameof(IsEditingDoubleClick));
+        OnPropertyChanged(nameof(IsEditingLongPress));
+        OnPropertyChanged(nameof(EditingConfiguredAction));
+        OnPropertyChanged(nameof(IsNativeKeyboardLocked));
+        OnPropertyChanged(nameof(CanClearEditingAction));
+        OnPropertyChanged(nameof(IsEditingDisabled));
+        OnPropertyChanged(nameof(IsDirectPassthroughLockActive));
+        OnPropertyChanged(nameof(ShowLongPressHoldRepeatOption));
+        OnPropertyChanged(nameof(IsHoldRepeatSelected));
+        OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
+        OnPropertyChanged(nameof(ShowCategoryGrid));
+        OnPropertyChanged(nameof(ActionGridColumns));
+        OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
+        OnPropertyChanged(nameof(DirectPassthroughHelpText));
+        OnPropertyChanged(nameof(DirectPassthroughActiveNote));
+        OnPropertyChanged(nameof(ShowGenericActionGrid));
+        OnPropertyChanged(nameof(ShowPhraseActionRow));
+        OnPropertyChanged(nameof(PhraseOpenOption));
+        OnPropertyChanged(nameof(PhraseSnippetOption));
+        OnPropertyChanged(nameof(HasPhraseOpenOption));
+        OnPropertyChanged(nameof(HasPhraseSnippetOption));
+        OnPropertyChanged(nameof(ShowCustomShortcutEditor));
+        OnPropertyChanged(nameof(ShowCustomShortcutDeliveryMode));
+        OnPropertyChanged(nameof(IsCustomShortcutUsbIpSupported));
+        OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
+        OnPropertyChanged(nameof(CustomShortcutUsbIpHelpText));
+        OnPropertyChanged(nameof(ShowCustomShortcutUsbIpAdminHint));
+        OnPropertyChanged(nameof(ShowTemporaryVoiceShortcutHelp));
+        OnPropertyChanged(nameof(TemporaryVoiceShortcutMatchesDefault));
+        OnPropertyChanged(nameof(ShowOpenUrlEditor));
+        OnPropertyChanged(nameof(ShowTextSnippetEditor));
+        OnPropertyChanged(nameof(ShowCustomApplicationEditor));
+        OnPropertyChanged(nameof(CustomShortcutDisplay));
+        OnPropertyChanged(nameof(HasCustomShortcutValue));
+        OnPropertyChanged(nameof(SelectedCustomApplication));
+        OnPropertyChanged(nameof(HasSelectedCustomApplication));
+        OnPropertyChanged(nameof(CanEditCustomApplicationArguments));
+        OnPropertyChanged(nameof(HasCustomApplicationArgumentsInput));
+        OnPropertyChanged(nameof(TriggerTimingHint));
+        OnPropertyChanged(nameof(IsTriggerTimingWarning));
+        OnPropertyChanged(nameof(HasTriggerTimingHint));
+    }
+}

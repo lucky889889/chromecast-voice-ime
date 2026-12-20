@@ -1,0 +1,42 @@
+name: Build Chromecast AI Voice IME (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Allow latest 10.0 SDK rollForward
+        shell: pwsh
+        run: |
+          (Get-Content global.json -Raw) -replace '"rollForward"\s*:\s*"disable"', '"rollForward": "latestFeature"' | Set-Content global.json -NoNewline
+
+      - name: Restore and Test
+        shell: pwsh
+        run: |
+          dotnet restore RemoteBuddy.sln
+          dotnet test RemoteBuddy.sln -c Release
+
+      - name: Publish Portable Windows x64 Package
+        shell: pwsh
+        run: |
+          dotnet publish src/RemoteBuddy.App/RemoteBuddy.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:SkipRuntimeNotices=true -o dist/ChromecastVoiceIME-win-x64
+          Copy-Item docs/CHROMECAST-VOICE-IME-README.md dist/ChromecastVoiceIME-win-x64/使用说明.md -Force
+          Compress-Archive -Path dist/ChromecastVoiceIME-win-x64/* -DestinationPath dist/ChromecastVoiceIME-win-x64.zip -Force
+
+      - name: Upload Windows Portable Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromecastVoiceIME-win-x64
+          path: dist/ChromecastVoiceIME-win-x64.zip

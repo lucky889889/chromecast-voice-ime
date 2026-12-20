@@ -1,0 +1,628 @@
+﻿<Window x:Class="RemoteBuddy.App.Views.OnboardingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:RemoteBuddy.App.ViewModels"
+        xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
+        mc:Ignorable="d"
+        Title="{Binding WindowTitle}" Height="760" Width="960"
+        MinWidth="820" MinHeight="580"
+        Icon="/Resources/app.ico"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource PrimaryBackgroundBrush}">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Header & Stepper -->
+        <Border Grid.Row="0" Margin="0,0,0,16" Padding="0,0,0,14" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <TextBlock Text="{Binding StepTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding StepProgressText}" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Step Content Area (Dynamic Step Visibility) -->
+        <Grid Grid.Row="1" Margin="10,0">
+            <!-- Step 1: Welcome & Language -->
+            <StackPanel x:Name="Step1Panel" Visibility="Visible">
+                <TextBlock Text="{resources:Loc Onboarding_Welcome_Heading}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="{resources:Loc Onboarding_Welcome_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,24"/>
+
+                <TextBlock Text="{resources:Loc Onboarding_Welcome_LangLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                <ComboBox Width="220" HorizontalAlignment="Left" Margin="0,0,0,8"
+                          AutomationProperties.Name="{resources:Loc Onboarding_Welcome_LangLabel}"
+                          SelectedValuePath="Tag" SelectedValue="{Binding AppLanguage, Mode=TwoWay}">
+                    <ComboBoxItem Content="{resources:Loc Language_System}" Tag="system"/>
+                    <ComboBoxItem Content="{resources:Loc Language_ZhCN}" Tag="zh-CN"/>
+                    <ComboBoxItem Content="{resources:Loc Language_EnUS}" Tag="en-US"/>
+                </ComboBox>
+                <TextBlock Text="{resources:Loc Onboarding_Welcome_LangHelp}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,24"/>
+            </StackPanel>
+
+            <!-- Step 2: Virtual Audio Driver Check -->
+            <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
+                <TextBlock Text="{resources:Loc Onboarding_Step2_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="{resources:Loc Onboarding_Step2_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                
+                <Border Background="{DynamicResource CardBackgroundBrush}" Padding="16" CornerRadius="6" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DriverStatusMessage}" FontSize="14" Foreground="{DynamicResource Palette_FFF}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Foreground="White" Content="{resources:Loc Onboarding_Step2_Refresh}" Margin="0,0,10,0" Padding="14,6" Background="{DynamicResource Palette_007ACC}" Command="{Binding RefreshDriverStatusCommand}"/>
+                            <Button Content="{resources:Loc Env_Driver_Install}" Margin="0,0,10,0" Padding="14,6" Command="{Binding InstallCableCommand}"
+                                    Visibility="{Binding CanInstallCable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            <Button Content="{resources:Loc Onboarding_Step2_TestLoopback}" Padding="14,6"
+                                    Command="{Binding TestCableLoopbackCommand}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding CableInstallMessage}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Visibility="{Binding CableInstallMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                        <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" AutomationProperties.LiveSetting="Polite"
+                                   Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Step 3: Remote Pairing & Connection -->
+            <Grid x:Name="Step3Panel" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                    <TextBlock Text="{resources:Loc Onboarding_Step3_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                    <Button Foreground="White" Content="{Binding IsScanning, Converter={StaticResource BoolToScanTextConverter}}" HorizontalAlignment="Right" Padding="10,4" Background="{DynamicResource Palette_007ACC}" Command="{Binding ToggleScanCommand}"/>
+                </DockPanel>
+                <TextBlock Grid.Row="1" Text="{resources:Loc Onboarding_Step3_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+                <ScrollViewer Grid.Row="2" MinHeight="90" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding DiscoveredDevices}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource CardBackgroundBrush}" Margin="0,0,0,6" Padding="10" CornerRadius="4">
+                                    <DockPanel LastChildFill="False">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFF}" VerticalAlignment="Center"/>
+                                        <Button Content="{resources:Loc Onboarding_Step3_Connect}" DockPanel.Dock="Right" MinWidth="76" Padding="12,4"
+                                                Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}"/>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <TextBlock Grid.Row="3" Text="{resources:Loc Onboarding_Step3_StatusLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,10,0,4"/>
+                <TextBlock Grid.Row="4" Text="{Binding DeviceConnectionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Palette_00CC66}"/>
+
+                <!-- Pairing Tips Callout -->
+                <Border Grid.Row="5" Background="{DynamicResource Palette_1A1D20}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairingHeader}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_88CCFF}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairingSub}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,5"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairXiaomi}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairG9N9N}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairT1}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Unsupported Remote Hint Callout -->
+                <Border Grid.Row="6" Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,10,0,0">
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="OpenNewRemoteProbeFromOnboardingButton" DockPanel.Dock="Right" Content="{resources:Loc Onboarding_Step3_ProbeBtn}"
+                                Padding="12,6" Margin="12,0,0,0" VerticalAlignment="Center"
+                                Click="OnOpenNewRemoteProbeClick"/>
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc Onboarding_Step3_ProbeTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,3"/>
+                            <TextBlock Text="{resources:Loc Onboarding_Step3_ProbeDesc}"
+                                       FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- Step 4: Button Test -->
+            <StackPanel x:Name="Step4Panel" Visibility="Collapsed">
+                <TextBlock Text="{resources:Loc Onboarding_Step4_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="{resources:Loc Onboarding_Step4_Desc}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,16"/>
+                <Border Background="{DynamicResource CardBackgroundBrush}" Padding="20" CornerRadius="6" HorizontalAlignment="Left" MinWidth="300">
+                    <TextBlock Text="{Binding LastPressedButtonName}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Palette_00CC66}" HorizontalAlignment="Center"/>
+                </Border>
+                <Button Content="{resources:Loc Onboarding_Step4_Skip}" Command="{Binding SkipOrdinaryButtonTestCommand}"
+                        HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                <Border Visibility="{Binding TruncationWarningVisibility}" Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_FF9900}" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" LastChildFill="True">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                                <Button Content="{resources:Loc Onboarding_Step4_RestartBt}"
+                                        Command="{Binding RestartBluetoothAdapterCommand}"
+                                        IsEnabled="{Binding CanRestartBluetooth}"
+                                        Padding="14,6" Margin="0,0,8,0" Background="{DynamicResource Palette_E67E22}" Foreground="White" FontWeight="Bold" Cursor="Hand"/>
+                                <Button Content="{resources:Loc Onboarding_Step4_DeviceMgr}"
+                                        Command="{Binding OpenDeviceManagerCommand}"
+                                        Padding="10,6" Background="{DynamicResource Palette_3E3E42}" Foreground="{DynamicResource Palette_CCC}" Cursor="Hand"
+                                        ToolTip="{resources:Loc Onboarding_Step4_DeviceMgrTip}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding TruncationWarningMessage}" Foreground="{DynamicResource Palette_FFCC66}" TextWrapping="Wrap" FontSize="13" LineHeight="18" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Grid.Row="1" Text="{Binding RestartBluetoothStatusText}" Foreground="{DynamicResource Palette_00E676}" FontSize="12" Margin="0,8,0,0"
+                                   Visibility="{Binding RestartBluetoothStatusVisibility}" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- Step 5: Voice & VU Meter Test -->
+            <StackPanel x:Name="Step5Panel" Visibility="Collapsed">
+                <TextBlock Text="{resources:Loc Onboarding_Step5_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="{resources:Loc Onboarding_Step5_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,20"/>
+                <ProgressBar Value="{Binding LiveAudioLevel}" Minimum="0" Maximum="1" Height="14" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_00CC66}" BorderThickness="0" Margin="0,0,0,16"/>
+                <TextBlock Text="{resources:Loc Onboarding_Step5_Hint}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+            </StackPanel>
+
+            <!-- Step 6: IME Tool Configuration (Two-column macOS-inspired guided layout) -->
+            <Grid x:Name="Step6Panel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.92*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="1.18*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Voice Input Tool Picker Cards -->
+                <DockPanel Grid.Column="0" LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <TextBlock Text="{resources:Loc Onboarding_Step6_Heading}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step6_Desc}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,6,0">
+                            <StackPanel.Resources>
+                                <DataTemplate x:Key="WizardToolCardTemplate">
+                                    <Button Margin="0,0,8,8"
+                                            Padding="12,10"
+                                            HorizontalContentAlignment="Stretch"
+                                            VerticalContentAlignment="Top"
+                                            Command="{Binding DataContext.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding ToolKey}"
+                                            AutomationProperties.Name="{Binding Label}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="ToolCard"
+                                                        Background="{DynamicResource CardBackgroundBrush}"
+                                                        BorderBrush="{DynamicResource BorderColorBrush}"
+                                                        BorderThickness="1.2"
+                                                        CornerRadius="10"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        Cursor="Hand">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ToolCard" Property="Background" Value="{DynamicResource Palette_383B42}"/>
+                                                        <Setter TargetName="ToolCard" Property="BorderBrush" Value="{DynamicResource Palette_494E59}"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter TargetName="ToolCard" Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                                        <Setter TargetName="ToolCard" Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                        <Setter TargetName="ToolCard" Property="BorderThickness" Value="1.5"/>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="True" Margin="0,0,0,5">
+                                                <Border DockPanel.Dock="Right" Width="15" Height="15" CornerRadius="8" Margin="6,1,0,0"
+                                                        BorderThickness="1.5" VerticalAlignment="Top">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                                    <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="✓" FontSize="9.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                </Border>
+                                                <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Summary}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,8"/>
+                                            <WrapPanel>
+                                                <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,5,3">
+                                                    <TextBlock Text="{Binding ModeBadge}" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3"
+                                                        Visibility="{Binding RequiresUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="10.5" Foreground="{DynamicResource Palette_FFB347}"/>
+                                                </Border>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </StackPanel.Resources>
+
+                            <ItemsControl ItemsSource="{Binding StandardInputTools}" ItemTemplate="{StaticResource WizardToolCardTemplate}" Margin="0,0,-8,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding FullWidthInputTools}" ItemTemplate="{StaticResource WizardToolCardTemplate}" Margin="0,0,-8,0"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+
+                <!-- Right Column: Guardrails, Shortcut-First Settings & 1-2-3-4 Setup Checklist -->
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0">
+                        <!-- 1. Incompatible Mode Alert + One-Click Fix -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                Visibility="{Binding IsTriggerModeIncompatible, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding TriggerModeConflictMessage}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" LineHeight="17" Margin="0,0,0,8"/>
+                                <Button Content="{Binding FixTriggerModeButtonText}"
+                                        Command="{Binding FixIncompatibleTriggerModeCommand}"
+                                        HorizontalAlignment="Left" Padding="12,5"
+                                        Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                                        Foreground="White" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 2. USB/IP Virtual Keyboard Prerequisite (only shown when attention is needed) -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,5" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
+                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 3. Remote Buddy Settings Card (Shortcut First, Mode Second) -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="11" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="{resources:Loc Integrations_SettingsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+
+                                <!-- Primary: Shortcut Selection -->
+                                <TextBlock Text="{resources:Loc Integrations_ShortcutLabel}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                <ComboBox ItemsSource="{Binding AvailableVoiceShortcutOptions}"
+                                          SelectedItem="{Binding SelectedShortcutOption, Mode=TwoWay}"
+                                          DisplayMemberPath="Label"
+                                          HorizontalAlignment="Stretch" Margin="0,0,0,8"
+                                          AutomationProperties.Name="{resources:Loc Integrations_ShortcutLabel}"/>
+                                <StackPanel Margin="0,0,0,8"
+                                            Visibility="{Binding ShowShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <DockPanel LastChildFill="True">
+                                        <ToggleButton x:Name="VoiceShortcutRecordButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,5"
+                                                      ToolTip="{resources:Loc Onboarding_Step6_RecordTip}"
+                                                      InputMethod.IsInputMethodEnabled="False"
+                                                      Checked="OnVoiceShortcutRecordChecked"
+                                                      PreviewKeyDown="OnVoiceShortcutRecordKeyDown"
+                                                      PreviewKeyUp="OnVoiceShortcutRecordKeyUp"
+                                                      LostKeyboardFocus="OnVoiceShortcutRecordLostFocus">
+                                            <ToggleButton.Style>
+                                                <Style TargetType="ToggleButton">
+                                                    <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource Palette_FFFFFF}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Setter Property="Cursor" Value="Hand"/>
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                            <Setter Property="Foreground" Value="White"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ToggleButton.Style>
+                                            <TextBlock>
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordBtn}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                                                <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordingBtn}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </ToggleButton>
+                                        <TextBox Text="{Binding ShortcutText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Background="{DynamicResource Palette_1E1E1E}" Foreground="{DynamicResource Palette_FFF}" Padding="8,5"
+                                                 VerticalContentAlignment="Center"
+                                                 AutomationProperties.Name="{resources:Loc Onboarding_Step6_CustomShortcutName}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{resources:Loc Onboarding_Step6_ShortcutHint}"
+                                               FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,10"/>
+
+                                <!-- Secondary: Trigger Mode (Locked Pill OR macOS-style Opt-In Tap Checkbox) -->
+                                <StackPanel Visibility="{Binding ShowFixedTriggerModeInfo, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <TextBlock Text="{resources:Loc Integrations_TriggerModeLabel}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="10" Padding="8,2">
+                                            <TextBlock Text="{Binding FixedTriggerModeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Palette_7BC3FF}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{resources:Loc Onboarding_Step6_FixedModeNote}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16"/>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding CanChangeTriggerMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <CheckBox Content="{resources:Loc Onboarding_Step6_TapModeCheck}"
+                                              IsChecked="{Binding IsClickToToggle, Mode=TwoWay}"
+                                              Foreground="{DynamicResource PrimaryTextBrush}"
+                                              FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                        <StackPanel>
+                                            <TextBlock Text="{resources:Loc Onboarding_Step6_TapModeGuide_1}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="15.5" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{resources:Loc Onboarding_Step6_TapModeGuide_2}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="15.5" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{resources:Loc Onboarding_Step6_TapModeGuide_3}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="15.5"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 4. Target Tool Numbered Setup Checklist -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="11">
+                            <StackPanel>
+                                <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                                    <Border DockPanel.Dock="Right" Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <TextBlock Text="{Binding CurrentShortcutSummaryText}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Palette_7BC3FF}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding SetupHeadingText}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <ItemsControl ItemsSource="{Binding SetupStepItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Width="20" Height="20" CornerRadius="10" Margin="0,1,10,0" VerticalAlignment="Top"
+                                                        Background="{DynamicResource Palette_007ACC}">
+                                                    <TextBlock Text="{Binding Number}" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                                        <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource Palette_3399FF}" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="8,0,0,0"
+                                                                Visibility="{Binding HighlightBadge, Converter={StaticResource StringToVisibilityConverter}}">
+                                                            <TextBlock Text="{Binding HighlightBadge}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Palette_7BC3FF}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Body}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16.5"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Step 7: Live Transcription Verification -->
+            <Grid x:Name="Step7Panel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Test Box, Voice Press Cue & Confirmation -->
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0">
+                        <TextBlock Text="{resources:Loc Onboarding_Step7_Heading}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+
+                        <!-- Config Summary + Voice Press Cue -->
+                        <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding VerificationConfigSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_7BC3FF}" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding VerificationVoicePressHint}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" LineHeight="17"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- USB Keyboard Notice (only shown when attention is needed) -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="10" Margin="0,0,0,12"
+                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,4" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
+                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="11.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
+                        <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged"
+                                 Height="76" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_FFF}"
+                                 FontSize="14" Padding="10" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
+
+                        <CheckBox Content="{resources:Loc Onboarding_Step7_ExternalConfirm}" IsChecked="{Binding ConfirmExternalTranscription}"
+                                  Visibility="{Binding CanConfirmExternalTranscription, Converter={StaticResource BoolToVisibilityConverter}}"
+                                  Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                        <CheckBox Content="{resources:Loc Onboarding_Step7_VerifyConfirm}" IsChecked="{Binding IsTranscriptionVerified}"
+                                  Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+                        <TextBlock Text="{Binding VoiceVerificationReadiness}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Palette_FFB347}" FontSize="12"
+                                   Visibility="{Binding VoiceVerificationReadiness, Converter={StaticResource StringToVisibilityConverter}}"/>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="{resources:Loc Onboarding_Step7_RecheckAudio}" Command="{Binding RefreshDriverStatusCommand}" Padding="10,5" Margin="0,0,8,4"/>
+                            <Button Content="{resources:Loc Onboarding_Step2_TestLoopback}" Command="{Binding TestCableLoopbackCommand}" Padding="10,5" Margin="0,0,8,4"/>
+                            <Button Content="{resources:Loc Onboarding_Step7_Help}" Command="{Binding OpenVoiceVerificationHelpCommand}" Padding="10,5" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Right Column: Live Verification Checklist + Troubleshooting -->
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0" VerticalAlignment="Top">
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{resources:Loc Onboarding_Step7_ChecklistTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+
+                                <!-- Check 1: Shortcut Dispatched -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsShortcutCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsShortcutCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Shortcut}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Check 2: Audio Received -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAudioCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsAudioCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Audio}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Check 3: Transcript Verified -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsTranscriptCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsTranscriptCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Transcript}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Troubleshooting Hint when Shortcut & Audio succeeded but no text appeared -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12"
+                                Visibility="{Binding ShowNoTranscriptTroubleshootHint, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{resources:Loc Onboarding_Step7_NoTextHint}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" LineHeight="17"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Step 8: Completion -->
+            <StackPanel x:Name="Step8Panel" Visibility="Collapsed">
+                <TextBlock Text="{Binding CompleteSummaryTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Palette_00CC66}" Margin="0,0,0,10"/>
+                <TextBlock Text="{Binding CompleteSummaryDescription}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                <Border Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderColorBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16"
+                        Visibility="{Binding HasCompletionRemote, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="{resources:Loc Onboarding_Summary_Remote}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,16,0"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CompletionRemoteDisplayName}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="420"
+                                       VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource AliasEditIconButtonStyle}"
+                                    Margin="6,0,0,0"
+                                    Click="OnEditCompletionRemoteAliasClick"
+                                    ToolTip="{resources:Loc RemoteAlias_Edit}"
+                                    AutomationProperties.Name="{Binding EditCompletionRemoteAliasAccessibilityName}"
+                                    AutomationProperties.AutomationId="onboarding.complete.remote-alias.edit"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- Bottom Navigation & Validation Bar -->
+        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+            <!-- Validation Error Alert -->
+            <TextBlock Text="{Binding ValidationError}" Foreground="{DynamicResource Palette_FF4444}" FontWeight="SemiBold" Margin="0,0,0,10"
+                       Visibility="{Binding ValidationError, Converter={StaticResource StringToVisibilityConverter}}"/>
+            <Border Padding="0,10,0,0" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,1,0,0">
+                <DockPanel LastChildFill="False">
+                    <Button Content="{resources:Loc Common_Previous}" DockPanel.Dock="Left" MinWidth="100" Padding="14,6" Command="{Binding PreviousStepCommand}" IsEnabled="{Binding CanGoPrevious}"/>
+                    <Button Foreground="White" Content="{Binding NextButtonText}" DockPanel.Dock="Right" MinWidth="120" Padding="14,6" Background="{DynamicResource Palette_007ACC}" Command="{Binding NextStepCommand}"/>
+                    <Button Content="{resources:Loc Onboarding_SkipSetup}" DockPanel.Dock="Right" Margin="0,0,8,0" Padding="12,6"
+                            Command="{Binding SkipSetupCommand}"
+                            Visibility="{Binding CanSkipSetup, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</Window>
