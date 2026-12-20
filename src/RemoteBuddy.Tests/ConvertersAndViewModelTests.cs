@@ -1049,7 +1049,8 @@ public class ConvertersAndViewModelTests
                 TargetInputTool.Typeless,
                 TargetInputTool.WindowsDictation,
                 TargetInputTool.Custom,
-                TargetInputTool.WisprFlow
+                TargetInputTool.WisprFlow,
+                TargetInputTool.BuiltInLlmVoice
             ],
             Enum.GetValues<TargetInputTool>());
 
@@ -1057,6 +1058,7 @@ public class ConvertersAndViewModelTests
         Assert.Equal("腾讯 Chatterfly", converter.Convert(TargetInputTool.Chatterfly, typeof(string), null, CultureInfo.InvariantCulture));
         Assert.Equal("其他语音工具", converter.Convert(TargetInputTool.Custom, typeof(string), null, CultureInfo.InvariantCulture));
         Assert.Equal("Wispr Flow", converter.Convert(TargetInputTool.WisprFlow, typeof(string), null, CultureInfo.InvariantCulture));
+        Assert.Equal("内置大模型语音输入法（免 VB-CABLE）", converter.Convert(TargetInputTool.BuiltInLlmVoice, typeof(string), null, CultureInfo.InvariantCulture));
     }
 
     [Theory]
