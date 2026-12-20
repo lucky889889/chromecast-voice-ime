@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Net;
+using System.Net.Http;
 using System.Text;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
