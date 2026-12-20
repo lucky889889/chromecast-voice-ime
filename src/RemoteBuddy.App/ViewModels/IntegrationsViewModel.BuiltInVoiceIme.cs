@@ -20,8 +20,8 @@ public partial class IntegrationsViewModel
 
     public IReadOnlyList<BuiltInAsrProviderChoice> BuiltInAsrProviderChoices =>
     [
-        new(BuiltInAsrProvider.BuiltInLocalWhisper, AppLocalization.Get("BuiltInIme_Provider_LocalWhisper")),
         new(BuiltInAsrProvider.CapsWriterWebSocket, AppLocalization.Get("BuiltInIme_Provider_CapsWriter")),
+        new(BuiltInAsrProvider.BuiltInLocalWhisper, AppLocalization.Get("BuiltInIme_Provider_LocalWhisper")),
         new(BuiltInAsrProvider.OpenAiCompatible, AppLocalization.Get("BuiltInIme_Provider_OpenAi"))
     ];
 
@@ -38,12 +38,20 @@ public partial class IntegrationsViewModel
         : AppLocalization.Get("BuiltInIme_Btn_EnableNow");
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCapsWriterProvider))]
     [NotifyPropertyChangedFor(nameof(IsLocalWhisperProvider))]
     [NotifyPropertyChangedFor(nameof(IsNetworkAsrProvider))]
-    private BuiltInAsrProvider _builtInAsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
+    private BuiltInAsrProvider _builtInAsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
 
+    public bool IsCapsWriterProvider => BuiltInAsrProvider == BuiltInAsrProvider.CapsWriterWebSocket;
     public bool IsLocalWhisperProvider => BuiltInAsrProvider == BuiltInAsrProvider.BuiltInLocalWhisper;
     public bool IsNetworkAsrProvider => BuiltInAsrProvider != BuiltInAsrProvider.BuiltInLocalWhisper;
+
+    [ObservableProperty]
+    private string _builtInCapsWriterServerExePath = BuiltInVoiceImeConfig.DefaultCapsWriterServerExe;
+
+    [ObservableProperty]
+    private bool _builtInAutoStartCapsWriterServer = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LocalModelFileStatusText))]
@@ -74,7 +82,7 @@ public partial class IntegrationsViewModel
     private string _builtInAsrApiKey = string.Empty;
 
     [ObservableProperty]
-    private string _builtInAsrModel = "ggml-small-q5_1.bin";
+    private string _builtInAsrModel = BuiltInVoiceImeConfig.DefaultCapsWriterModel;
 
     [ObservableProperty]
     private string _builtInAsrLanguage = "zh";
@@ -110,6 +118,9 @@ public partial class IntegrationsViewModel
     [ObservableProperty]
     private bool _isDownloadingLocalModel;
 
+    [ObservableProperty]
+    private bool _isStartingCapsWriterServer;
+
     public bool HasBuiltInFeedback => !string.IsNullOrWhiteSpace(BuiltInFeedbackMessage);
 
     private void LoadBuiltInVoiceImeFromConfig()
@@ -118,6 +129,8 @@ public partial class IntegrationsViewModel
         cfg.Normalize();
 
         BuiltInAsrProvider = cfg.AsrProvider;
+        BuiltInCapsWriterServerExePath = cfg.CapsWriterServerExePath;
+        BuiltInAutoStartCapsWriterServer = cfg.AutoStartCapsWriterServer;
         BuiltInLocalModelId = cfg.LocalModelId;
         BuiltInLocalModelPath = cfg.LocalModelPath;
         BuiltInAsrEndpoint = cfg.AsrEndpoint;
@@ -144,6 +157,8 @@ public partial class IntegrationsViewModel
         var cfg = new BuiltInVoiceImeConfig
         {
             AsrProvider = BuiltInAsrProvider,
+            CapsWriterServerExePath = BuiltInCapsWriterServerExePath,
+            AutoStartCapsWriterServer = BuiltInAutoStartCapsWriterServer,
             LocalModelId = BuiltInLocalModelId,
             LocalModelPath = BuiltInLocalModelPath,
             AsrEndpoint = BuiltInAsrEndpoint,
@@ -189,35 +204,35 @@ public partial class IntegrationsViewModel
     }
 
     [RelayCommand]
+    public void ApplyQwen3AsrOfflinePreset()
+    {
+        var cfg = BuildDraftBuiltInConfig();
+        cfg.ApplyQwen3AsrOfflinePreset();
+        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_Qwen3Offline"));
+    }
+
+    [RelayCommand]
+    public void ApplyQwen3AsrDeepSeekPreset()
+    {
+        var cfg = BuildDraftBuiltInConfig();
+        cfg.ApplyQwen3AsrDeepSeekPreset();
+        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_DeepSeek"));
+    }
+
+    [RelayCommand]
+    public void ApplyQwen3AsrMiniMaxPreset()
+    {
+        var cfg = BuildDraftBuiltInConfig();
+        cfg.ApplyQwen3AsrMiniMaxPreset();
+        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_MiniMax"));
+    }
+
+    [RelayCommand]
     public void ApplyBuiltInOfflinePreset()
     {
         var cfg = BuildDraftBuiltInConfig();
         cfg.ApplyBuiltInOfflinePreset();
         ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_Offline"));
-    }
-
-    [RelayCommand]
-    public void ApplyDeepSeekPolishPreset()
-    {
-        var cfg = BuildDraftBuiltInConfig();
-        cfg.ApplyDeepSeekPolishPreset();
-        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_DeepSeek"));
-    }
-
-    [RelayCommand]
-    public void ApplyMiniMaxPolishPreset()
-    {
-        var cfg = BuildDraftBuiltInConfig();
-        cfg.ApplyMiniMaxPolishPreset();
-        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_MiniMax"));
-    }
-
-    [RelayCommand]
-    public void ApplyLocalCapsWriterPreset()
-    {
-        var cfg = BuildDraftBuiltInConfig();
-        cfg.ApplyLocalCapsWriterPreset();
-        ApplyPresetToFields(cfg, AppLocalization.Get("BuiltInIme_PresetApplied_LocalCapsWriter"));
     }
 
     private void ApplyPresetToFields(BuiltInVoiceImeConfig cfg, string message)
@@ -235,6 +250,28 @@ public partial class IntegrationsViewModel
         BuiltInLlmModel = cfg.LlmModel;
         OnPropertyChanged(nameof(LocalModelFileStatusText));
         BuiltInFeedbackMessage = message;
+    }
+
+    [RelayCommand]
+    public async Task StartCapsWriterServerAsync()
+    {
+        if (IsStartingCapsWriterServer) return;
+        IsStartingCapsWriterServer = true;
+        BuiltInFeedbackMessage = AppLocalization.Get("BuiltInIme_StartingQwenServer");
+        try
+        {
+            var cfg = BuildDraftBuiltInConfig();
+            var (_, message) = await CapsWriterServerLauncher.EnsureRunningAsync(cfg, waitSeconds: 15);
+            BuiltInFeedbackMessage = message;
+        }
+        catch (Exception ex)
+        {
+            BuiltInFeedbackMessage = ex.Message;
+        }
+        finally
+        {
+            IsStartingCapsWriterServer = false;
+        }
     }
 
     [RelayCommand]

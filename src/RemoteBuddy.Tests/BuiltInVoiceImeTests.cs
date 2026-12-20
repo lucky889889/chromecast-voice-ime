@@ -200,9 +200,14 @@ public sealed class BuiltInVoiceImeTests
 
         using var httpClient = new HttpClient(handler);
         using var service = new BuiltInVoiceImeService(httpClient, localWhisper: localWhisper);
-        var config = new BuiltInVoiceImeConfig();
-        config.ApplyDeepSeekPolishPreset();
-        config.LlmApiKey = "sk-deepseek-test";
+        var config = new BuiltInVoiceImeConfig
+        {
+            AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper,
+            LlmPolishEnabled = true,
+            LlmEndpoint = BuiltInVoiceImeConfig.DeepSeekLlmEndpoint,
+            LlmModel = BuiltInVoiceImeConfig.DeepSeekLlmModel,
+            LlmApiKey = "sk-deepseek-test"
+        };
 
         var stages = new List<BuiltInVoiceStage>();
         var result = await service.ProcessAudioAsync(new short[8000], config, stages.Add);
@@ -226,9 +231,14 @@ public sealed class BuiltInVoiceImeTests
 
         using var httpClient = new HttpClient(handler);
         using var service = new BuiltInVoiceImeService(httpClient, localWhisper: localWhisper);
-        var config = new BuiltInVoiceImeConfig();
-        config.ApplyMiniMaxPolishPreset();
-        config.LlmApiKey = "sk-cp-test";
+        var config = new BuiltInVoiceImeConfig
+        {
+            AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper,
+            LlmPolishEnabled = true,
+            LlmEndpoint = BuiltInVoiceImeConfig.MiniMaxLlmEndpoint,
+            LlmModel = BuiltInVoiceImeConfig.MiniMaxLlmModel,
+            LlmApiKey = "sk-cp-test"
+        };
 
         var result = await service.ProcessAudioAsync(new short[8000], config);
 
@@ -253,11 +263,13 @@ public sealed class BuiltInVoiceImeTests
             vm.CommonPhraseInserterForTest = inserter;
             vm.BuiltInVoiceImeServiceForTest = stubVoice;
 
-            vm.IntegrationsVm.ApplyBuiltInOfflinePresetCommand.Execute(null);
+            vm.IntegrationsVm.ApplyQwen3AsrOfflinePresetCommand.Execute(null);
+            vm.IntegrationsVm.BuiltInAutoStartCapsWriterServer = false;
             vm.IntegrationsVm.ActivateBuiltInLlmVoiceCommand.Execute(null);
 
             Assert.Equal(TargetInputTool.BuiltInLlmVoice, config.Current.InputTool.Tool);
-            Assert.Equal(BuiltInAsrProvider.BuiltInLocalWhisper, config.Current.BuiltInVoiceIme.AsrProvider);
+            Assert.Equal(BuiltInAsrProvider.CapsWriterWebSocket, config.Current.BuiltInVoiceIme.AsrProvider);
+            Assert.Equal(BuiltInVoiceImeConfig.DefaultCapsWriterModel, config.Current.BuiltInVoiceIme.AsrModel);
             Assert.True(bt.BypassVirtualAudioOutput);
 
             short[] sampleChunk = new short[8000];

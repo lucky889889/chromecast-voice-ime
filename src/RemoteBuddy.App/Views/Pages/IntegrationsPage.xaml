@@ -173,10 +173,10 @@
                     <!-- Quick Presets -->
                     <WrapPanel Margin="0,4,0,12">
                         <TextBlock Text="{resources:Loc BuiltInIme_Presets_Label}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_Qwen3Offline}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyQwen3AsrOfflinePresetCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_DeepSeek}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyQwen3AsrDeepSeekPresetCommand}"/>
+                        <Button Content="{resources:Loc BuiltInIme_Preset_MiniMax}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyQwen3AsrMiniMaxPresetCommand}"/>
                         <Button Content="{resources:Loc BuiltInIme_Preset_Offline}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyBuiltInOfflinePresetCommand}"/>
-                        <Button Content="{resources:Loc BuiltInIme_Preset_DeepSeek}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyDeepSeekPolishPresetCommand}"/>
-                        <Button Content="{resources:Loc BuiltInIme_Preset_MiniMax}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyMiniMaxPolishPresetCommand}"/>
-                        <Button Content="{resources:Loc BuiltInIme_Preset_LocalCapsWriter}" Padding="10,4" Margin="0,0,8,4" FontSize="12" Command="{Binding ApplyLocalCapsWriterPresetCommand}"/>
                     </WrapPanel>
 
                     <!-- ASR Provider Selector -->
@@ -188,6 +188,28 @@
                         <TextBlock Grid.Column="0" Text="{resources:Loc BuiltInIme_AsrProvider_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <ComboBox Grid.Column="1" ItemsSource="{Binding BuiltInAsrProviderChoices}" DisplayMemberPath="Label" SelectedValuePath="Provider"
                                   SelectedValue="{Binding BuiltInAsrProvider, Mode=TwoWay}"/>
+                    </Grid>
+
+                    <!-- Qwen3-ASR (CapsWriter Server) Auto-Launch Section -->
+                    <Grid Margin="0,0,0,8" Visibility="{Binding IsCapsWriterProvider, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc BuiltInIme_QwenServerExe_Label}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding BuiltInCapsWriterServerExePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{resources:Loc BuiltInIme_QwenServerExe_Tip}" Padding="6,4" Margin="0,0,8,6"/>
+                        <Button Grid.Row="0" Grid.Column="2" Content="{resources:Loc BuiltInIme_Btn_StartQwenServer}" Padding="12,5" Margin="0,0,0,6"
+                                Command="{Binding StartCapsWriterServerCommand}"/>
+
+                        <CheckBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Content="{resources:Loc BuiltInIme_AutoStartQwen_Check}"
+                                  IsChecked="{Binding BuiltInAutoStartCapsWriterServer, Mode=TwoWay}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
                     </Grid>
 
                     <!-- Local Offline Whisper Model Section -->

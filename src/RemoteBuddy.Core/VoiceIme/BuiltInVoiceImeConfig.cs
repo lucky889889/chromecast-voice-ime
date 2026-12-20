@@ -5,15 +5,15 @@ namespace RemoteBuddy.Core.VoiceIme;
 
 public enum BuiltInAsrProvider
 {
-    BuiltInLocalWhisper = 0,
-    CapsWriterWebSocket = 1,
+    CapsWriterWebSocket = 0,
+    BuiltInLocalWhisper = 1,
     OpenAiCompatible = 2
 }
 
 public sealed class BuiltInVoiceImeConfig
 {
     public const string DefaultHotwords =
-        "Antigravity, Obsidian, Chromecast, CapsWriter, Gemini, DeepSeek, MiniMax, Ollama, GitHub, Markdown, Python, PowerShell, Windows, Linux, Docker, Vulkan, Proxmox, OpenWrt, Tailscale";
+        "Antigravity, Obsidian, Chromecast, CapsWriter, Qwen3-ASR, Gemini, DeepSeek, MiniMax, Ollama, GitHub, Markdown, Python, PowerShell, Windows, Linux, Docker, Vulkan, Proxmox, OpenWrt, Tailscale";
 
     public const string DefaultPolishSystemPrompt =
         "你是语音输入法文字校对引擎。请整理用户的语音识别原文：\n" +
@@ -22,9 +22,11 @@ public sealed class BuiltInVoiceImeConfig
         "3. 严禁输出任何解释、开场白或引号，只输出整理后的最终正文。";
 
     public const string LocalCapsWriterEndpoint = "ws://127.0.0.1:6016";
+    public const string DefaultCapsWriterModel = "Qwen3-ASR-1.7B";
+    public const string DefaultCapsWriterServerExe = @"D:\tools\CapsWriter-Offline\start_server.exe";
+
     public const string LocalOllamaLlmEndpoint = "http://192.168.10.241:11434/v1/chat/completions";
     public const string LocalOllamaLlmModel = "qwen3.5:2b";
-    public const string LoopbackOllamaLlmEndpoint = "http://127.0.0.1:11434/v1/chat/completions";
 
     public const string DeepSeekLlmEndpoint = "https://api.deepseek.com/v1/chat/completions";
     public const string DeepSeekLlmModel = "deepseek-chat";
@@ -35,13 +37,17 @@ public sealed class BuiltInVoiceImeConfig
     public const string DefaultOpenAiAsrEndpoint = "http://127.0.0.1:8000/v1/audio/transcriptions";
     public const string DefaultOpenAiAsrModel = "whisper-1";
 
-    public BuiltInAsrProvider AsrProvider { get; set; } = BuiltInAsrProvider.BuiltInLocalWhisper;
+    // Default to Qwen3-ASR-1.7B via local CapsWriter WebSocket for highest Chinese accuracy.
+    public BuiltInAsrProvider AsrProvider { get; set; } = BuiltInAsrProvider.CapsWriterWebSocket;
+    public string CapsWriterServerExePath { get; set; } = DefaultCapsWriterServerExe;
+    public bool AutoStartCapsWriterServer { get; set; } = true;
+
     public string LocalModelId { get; set; } = LocalWhisperModelManager.DefaultModelId;
     public string LocalModelPath { get; set; } = string.Empty;
 
     public string AsrEndpoint { get; set; } = LocalCapsWriterEndpoint;
     public string AsrApiKey { get; set; } = string.Empty;
-    public string AsrModel { get; set; } = "ggml-small-q5_1.bin";
+    public string AsrModel { get; set; } = DefaultCapsWriterModel;
     public string AsrLanguage { get; set; } = "zh";
     public string Hotwords { get; set; } = DefaultHotwords;
 
@@ -58,6 +64,8 @@ public sealed class BuiltInVoiceImeConfig
     public BuiltInVoiceImeConfig Clone() => new()
     {
         AsrProvider = AsrProvider,
+        CapsWriterServerExePath = CapsWriterServerExePath,
+        AutoStartCapsWriterServer = AutoStartCapsWriterServer,
         LocalModelId = LocalModelId,
         LocalModelPath = LocalModelPath,
         AsrEndpoint = AsrEndpoint,
@@ -78,8 +86,9 @@ public sealed class BuiltInVoiceImeConfig
     public void Normalize()
     {
         if (!Enum.IsDefined(AsrProvider))
-            AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
+            AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
 
+        CapsWriterServerExePath = (CapsWriterServerExePath ?? string.Empty).Trim();
         var modelOpt = LocalWhisperModelManager.GetOption(LocalModelId);
         LocalModelId = modelOpt.Id;
         LocalModelPath = (LocalModelPath ?? string.Empty).Trim();
@@ -92,7 +101,9 @@ public sealed class BuiltInVoiceImeConfig
                 : LocalCapsWriterEndpoint;
         }
         AsrApiKey = (AsrApiKey ?? string.Empty).Trim();
-        AsrModel = string.IsNullOrWhiteSpace(AsrModel) ? modelOpt.FileName : AsrModel.Trim();
+        AsrModel = string.IsNullOrWhiteSpace(AsrModel)
+            ? (AsrProvider == BuiltInAsrProvider.BuiltInLocalWhisper ? modelOpt.FileName : DefaultCapsWriterModel)
+            : AsrModel.Trim();
         AsrLanguage = string.IsNullOrWhiteSpace(AsrLanguage) ? "zh" : AsrLanguage.Trim();
         Hotwords ??= DefaultHotwords;
 
@@ -109,26 +120,52 @@ public sealed class BuiltInVoiceImeConfig
 
     public string GetDisplayModelName() => AsrProvider switch
     {
+        BuiltInAsrProvider.CapsWriterWebSocket => string.IsNullOrWhiteSpace(AsrModel) ? DefaultCapsWriterModel : AsrModel,
         BuiltInAsrProvider.BuiltInLocalWhisper => LocalWhisperModelManager.GetOption(LocalModelId).FileName,
-        BuiltInAsrProvider.CapsWriterWebSocket => string.IsNullOrWhiteSpace(AsrModel) ? "Qwen3-ASR-1.7B" : AsrModel,
         _ => string.IsNullOrWhiteSpace(AsrModel) ? DefaultOpenAiAsrModel : AsrModel
     };
 
-    public void ApplyBuiltInOfflinePreset()
+    public string? ResolveCapsWriterServerExePath()
     {
-        AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
-        var opt = LocalWhisperModelManager.GetOption(LocalModelId);
-        AsrModel = opt.FileName;
+        if (!string.IsNullOrWhiteSpace(CapsWriterServerExePath))
+        {
+            string expanded = Environment.ExpandEnvironmentVariables(CapsWriterServerExePath.Trim());
+            if (File.Exists(expanded)) return expanded;
+        }
+
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "qwen3-asr-server", "start_server.exe"),
+            Path.Combine(AppContext.BaseDirectory, "CapsWriter-Offline", "start_server.exe"),
+            DefaultCapsWriterServerExe
+        ];
+
+        foreach (string candidate in candidates)
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return null;
+    }
+
+    public void ApplyQwen3AsrOfflinePreset()
+    {
+        AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
+        AsrEndpoint = LocalCapsWriterEndpoint;
+        AsrModel = DefaultCapsWriterModel;
         AsrLanguage = "zh";
         FilterFillerWordsLocally = true;
         LlmPolishEnabled = false;
+        LlmEndpoint = LocalOllamaLlmEndpoint;
+        LlmApiKey = "ollama";
+        LlmModel = LocalOllamaLlmModel;
     }
 
-    public void ApplyDeepSeekPolishPreset()
+    public void ApplyQwen3AsrDeepSeekPreset()
     {
-        AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
-        var opt = LocalWhisperModelManager.GetOption(LocalModelId);
-        AsrModel = opt.FileName;
+        AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
+        AsrEndpoint = LocalCapsWriterEndpoint;
+        AsrModel = DefaultCapsWriterModel;
         AsrLanguage = "zh";
         FilterFillerWordsLocally = true;
         LlmPolishEnabled = true;
@@ -140,11 +177,11 @@ public sealed class BuiltInVoiceImeConfig
         }
     }
 
-    public void ApplyMiniMaxPolishPreset()
+    public void ApplyQwen3AsrMiniMaxPreset()
     {
-        AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
-        var opt = LocalWhisperModelManager.GetOption(LocalModelId);
-        AsrModel = opt.FileName;
+        AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
+        AsrEndpoint = LocalCapsWriterEndpoint;
+        AsrModel = DefaultCapsWriterModel;
         AsrLanguage = "zh";
         FilterFillerWordsLocally = true;
         LlmPolishEnabled = true;
@@ -156,16 +193,13 @@ public sealed class BuiltInVoiceImeConfig
         }
     }
 
-    public void ApplyLocalCapsWriterPreset()
+    public void ApplyBuiltInOfflinePreset()
     {
-        AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket;
-        AsrEndpoint = LocalCapsWriterEndpoint;
-        AsrModel = "Qwen3-ASR-1.7B";
+        AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper;
+        var opt = LocalWhisperModelManager.GetOption(LocalModelId);
+        AsrModel = opt.FileName;
         AsrLanguage = "zh";
         FilterFillerWordsLocally = true;
-        LlmPolishEnabled = true;
-        LlmEndpoint = LocalOllamaLlmEndpoint;
-        LlmApiKey = "ollama";
-        LlmModel = LocalOllamaLlmModel;
+        LlmPolishEnabled = false;
     }
 }

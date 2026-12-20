@@ -37,6 +37,13 @@ public partial class MainViewModel
         IntegrationsVm.BuiltInVoiceImeServiceForTest = BuiltInVoiceImeServiceForTest;
         bool useBuiltIn = _configService.Current.InputTool.IsBuiltInLlmVoice;
         _bluetoothManager.BypassVirtualAudioOutput = useBuiltIn;
+
+        if (useBuiltIn &&
+            _configService.Current.BuiltInVoiceIme is { AsrProvider: BuiltInAsrProvider.CapsWriterWebSocket, AutoStartCapsWriterServer: true } cfg)
+        {
+            var snapshot = cfg.Clone();
+            _ = Task.Run(() => CapsWriterServerLauncher.EnsureRunningAsync(snapshot, waitSeconds: 4));
+        }
     }
 
     private void OnBuiltInVoiceConfigChanged()
