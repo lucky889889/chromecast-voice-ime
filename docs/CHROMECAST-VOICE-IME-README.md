@@ -20,14 +20,13 @@
 
 ## 二、零基础 5 步开箱使用教程
 
-### 第 1 步：下载 Windows 绿色免安装包
+### 第 1 步：下载 Windows 绿色免安装包（免登录直下）
 
-1. 打开本仓库的 **[Actions 编译页面](https://github.com/lucky889889/chromecast-voice-ime/actions/workflows/build-voice-ime.yml)**。
-2. 点击最上面一条带 **绿色对勾 ✅** 的编译记录。
-3. 将页面拉到最底部的 **Artifacts** 区域，点击下载 **`ChromecastVoiceIME-win-x64`**（约 114 MB，已内置完整 `.NET 10` 运行时与推理库）。
-4. 将压缩包解压到任意目录，例如 `D:\ChromecastVoiceIME\`。
+1. 打开本仓库的 **[Releases 发行版页面](https://github.com/lucky889889/chromecast-voice-ime/releases/latest)**（当前稳定版：**`v1.0.0`**）。
+2. 在页面底部 **Assets** 区域，点击下载 **`ChromecastVoiceIME-win-x64-v1.0.0.zip`**（约 114 MB，已内置完整 `.NET 10` 运行时与推理库，无需安装任何运行环境）。
+3. 将压缩包解压到任意不含特殊字符的目录，例如 `D:\ChromecastVoiceIME\`。
 
-> 提示：下载 Actions Artifacts 需要先登录任意 GitHub 账号。
+> 备选：如需测试最新开发构建，也可在 [Actions 页面](https://github.com/lucky889889/chromecast-voice-ime/actions/workflows/build-voice-ime.yml) 下载最新绿勾记录底部的 Artifacts。
 
 ---
 
@@ -111,7 +110,21 @@
 
 ---
 
-## 四、常见问题排查（FAQ）
+## 四、硬件与系统配置要求
+
+| 配置项 | 最低配置（无独立显卡 · 纯 CPU） | 标准配置（带独立显卡 · Vulkan 加速，推荐） |
+| :--- | :--- | :--- |
+| **操作系统** | Windows 10 2004（Build 19041）及以上 / Windows 11（64 位） | Windows 10 / Windows 11（64 位） |
+| **蓝牙** | 内置或 USB 蓝牙 4.0+（支持 BLE 低功耗蓝牙） | 内置或 USB 蓝牙 4.0 / 5.0+（BLE） |
+| **处理器 (CPU)** | 4 核支持 AVX2（如 Intel 8 代 i3/i5、AMD Ryzen 3000 及以上） | 4 核及以上（如 i5-6500 及以上老 U 配独显即可流畅跑满） |
+| **内存 (RAM)** | **8 GB**（跑内置 `Whisper Small Q5_1`）<br>**16 GB**（纯 CPU 跑千问 `Qwen3-ASR-1.7B`） | **16 GB 及以上** |
+| **独立显卡 (GPU)** | 无需独立显卡（纯核显 / CPU 推理） | 支持 **Vulkan** 的独显，**4 GB 显存起步，6 GB+ 最佳**<br>（如 GTX 1060 / P106-100 6GB / RTX 3050+ / RX 6600+） |
+| **硬盘可用空间** | 1 GB（内置 Whisper Small） / 4 GB（千问 1.7B） | 5 GB+（含千问 1.7B 模型与可选本机 Ollama 润色模型） |
+| **推荐模型搭配** | **8 GB 内存**：内置 `Whisper Small Q5_1`（~190 MB）<br>**16 GB 内存**：千问 `Qwen3-ASR-1.7B` 纯 CPU | **千问 `Qwen3-ASR-1.7B`（Vulkan 独显加速）**<br>6 GB 显存实测占用 < 2 GB，识别延迟约 **`0.3s`**；剩余显存还可同时跑本机 1.5B Ollama 润色 |
+
+---
+
+## 五、常见问题排查（FAQ）
 
 <details>
 <summary><b>1. 按下语音键没有弹出识别提示，或提示未连接设备？</b></summary>
@@ -150,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-chromecast-voice-ime.ps
 
 ---
 
-## 五、致谢与开源协议
+## 六、致谢与开源协议
 
 本项目基于以下优秀开源项目构建，并严格遵循 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 协议开源：
 
