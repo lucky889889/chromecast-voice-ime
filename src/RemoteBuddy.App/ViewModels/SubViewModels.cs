@@ -2525,6 +2525,9 @@ public partial class AboutViewModel : ObservableObject
         throw lastError ?? new InvalidOperationException(AppLocalization.Get("About_ClipboardUnavailable"));
     }
 
+    public string ProjectGitHubUrl => AppLinks.ProjectGitHubUrl;
+    public string UpstreamGitHubUrl => AppLinks.UpstreamGitHubUrl;
+
     [RelayCommand]
     public void OpenNewRemoteProbe() => _openNewRemoteProbe?.Invoke();
 
@@ -2532,7 +2535,10 @@ public partial class AboutViewModel : ObservableObject
     public void OpenWebsite() => AppLinks.OpenExternalUrl(AppLinks.WebsiteUrl);
 
     [RelayCommand]
-    public void OpenGitHub() => AppLinks.OpenExternalUrl(AppLinks.GitHubUrl);
+    public void OpenGitHub() => AppLinks.OpenExternalUrl(AppLinks.ProjectGitHubUrl);
+
+    [RelayCommand]
+    public void OpenUpstreamGitHub() => AppLinks.OpenExternalUrl(AppLinks.UpstreamGitHubUrl);
 
     [RelayCommand]
     public void OpenUrl(string? url) => AppLinks.OpenExternalUrl(url);

@@ -1,7 +1,9 @@
 # Chromecast AI Voice IME（Windows 大模型一体化语音输入法）
 
-> 把 **Google Chromecast 语音遥控器（G9N9N）** 变成 Windows 无线 AI 语音输入法 + 全能桌面快捷键遥控器。
-> **免装 `VB-Audio Virtual Cable` 虚拟声卡 · 免装 Python · 支持纯离线大模型识别 · 蓝牙连上就能打字。**
+> 把 **Google Chromecast 语音遥控器（G9N9N）** 变成 Windows 无线 AI 语音输入法 + 全能桌面快捷键遥控器。  
+> **免装 `VB-Audio Virtual Cable` 虚拟声卡 · 免装 Python / `.NET SDK` · 支持纯离线大模型识别 · 实时动态语音波形 · 蓝牙连上就能打字。**
+>
+> 🙏 **开源致谢声明**：本项目基于优秀开源项目 **[zfdang/remote-buddy-windows](https://github.com/zfdang/remote-buddy-windows)**（`GPL-3.0-only`）进行二次开发与功能扩展（新增 BLE 音频内存直通、千问 `Qwen3-ASR-1.7B` / 内置 `Whisper.net` 双离线引擎、实时声音波形悬浮窗、静音/热词幻觉拦截及 4 分项管理界面），特此向原作者的持续维护与辛苦付出致谢！本项目继续严格遵循 `GPL-3.0-only` 开源协议发布。
 
 [![Build Windows x64](https://github.com/lucky889889/chromecast-voice-ime/actions/workflows/build-voice-ime.yml/badge.svg)](https://github.com/lucky889889/chromecast-voice-ime/actions/workflows/build-voice-ime.yml)
 
@@ -22,8 +24,8 @@
 
 ### 第 1 步：下载 Windows 绿色免安装包（免登录直下）
 
-1. 打开本仓库的 **[Releases 发行版页面](https://github.com/lucky889889/chromecast-voice-ime/releases/latest)**（当前稳定版：**`v1.0.0`**）。
-2. 在页面底部 **Assets** 区域，点击下载 **`ChromecastVoiceIME-win-x64-v1.0.0.zip`**（约 114 MB，已内置完整 `.NET 10` 运行时与推理库，无需安装任何运行环境）。
+1. 打开本仓库的 **[Releases 发行版页面](https://github.com/lucky889889/chromecast-voice-ime/releases/latest)**（当前稳定版：**`v1.1.0`**）。
+2. 在页面底部 **Assets** 区域，点击下载 **`ChromecastVoiceIME-win-x64-v1.1.0.zip`**（约 115 MB，已自包含完整 `.NET 10` 运行时与推理库，**无需安装 `.NET SDK` 或任何运行环境**）。
 3. 将压缩包解压到任意不含特殊字符的目录，例如 `D:\ChromecastVoiceIME\`。
 
 > 备选：如需测试最新开发构建，也可在 [Actions 页面](https://github.com/lucky889889/chromecast-voice-ime/actions/workflows/build-voice-ime.yml) 下载最新绿勾记录底部的 Artifacts。

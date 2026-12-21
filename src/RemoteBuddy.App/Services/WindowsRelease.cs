@@ -11,9 +11,8 @@ namespace RemoteBuddy.App.Services;
 
 internal sealed record WindowsRelease(string Tag, long PackageSize, Version Version, bool FromGitHub = false)
 {
-    internal const string DownloadsUrl = "https://remote.zfdang.com/downloads/#platform-windows";
-    private const string ManifestUrl = "https://remote.zfdang.com/downloads/windows-latest.json";
-    private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
+    internal const string DownloadsUrl = "https://github.com/lucky889889/chromecast-voice-ime/releases";
+    private const string GitHubReleaseUrl = "https://api.github.com/repos/lucky889889/chromecast-voice-ime/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -34,7 +33,7 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
     }
 
     public string DownloadPage => FromGitHub
-        ? $"https://github.com/zfdang/remote-buddy-windows/releases/tag/{Tag}"
+        ? $"https://github.com/lucky889889/chromecast-voice-ime/releases/tag/{Tag}"
         : DownloadsUrl;
 
     public string PackageDescription => $"Windows x64 · {PackageSize / 1048576.0:0.0} MB";
@@ -44,12 +43,10 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
 
     internal static async Task<WindowsRelease> FetchAsync(CancellationToken cancellationToken)
     {
-        var siteTask = FetchSourceAsync(ManifestUrl, Parse, cancellationToken);
-        var githubTask = FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken);
-        await Task.WhenAll(siteTask, githubTask).ConfigureAwait(false);
+        var github = await FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return NewestAvailable(await siteTask.ConfigureAwait(false), await githubTask.ConfigureAwait(false))
-            ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
+        return github
+            ?? throw new HttpRequestException("The Chromecast AI Voice IME GitHub release endpoint was unavailable.");
     }
 
     internal static WindowsRelease? NewestAvailable(WindowsRelease? site, WindowsRelease? github) =>
@@ -114,18 +111,34 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
     internal static WindowsRelease ParseGitHubRelease(JsonElement release)
     {
         string? tag = release.GetProperty("tag_name").GetString();
-        Version version = RequireCanonicalTag(tag);
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
             throw new InvalidDataException("The GitHub release is not a published stable version.");
 
-        string name = $"Remote_Buddy_Windows_{tag}_x64.zip";
+        Version version = TryParseSemVerTag(tag) ?? RequireCanonicalTag(tag);
+        string forkAssetName = $"ChromecastVoiceIME-win-x64-{tag}.zip";
+        string upstreamAssetName = $"Remote_Buddy_Windows_{tag}_x64.zip";
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            if (asset.GetProperty("name").GetString() != name) continue;
+            string? assetName = asset.GetProperty("name").GetString();
+            if (assetName != forkAssetName && assetName != upstreamAssetName) continue;
             long size = asset.GetProperty("size").GetInt64();
             if (size > 0) return new WindowsRelease(tag!, size, version, FromGitHub: true);
         }
         throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
+    }
+
+    private static Version? TryParseSemVerTag(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag)) return null;
+        string trimmed = tag.Trim().TrimStart('v', 'V');
+        string[] parts = trimmed.Split('.');
+        if (parts.Length is < 2 or > 4) return null;
+        if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int major) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minor))
+            return null;
+        int build = parts.Length >= 3 && int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int b) ? b : 0;
+        int revision = parts.Length == 4 && int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out int r) ? r : 0;
+        return new Version(major, minor, build, revision);
     }
 
     internal static WindowsRelease Parse(JsonElement manifest)

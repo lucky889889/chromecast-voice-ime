@@ -54,7 +54,7 @@ public class AboutUpdateTests
         Assert.Same(github, WindowsRelease.NewestAvailable(null, github));
         Assert.Same(Published, WindowsRelease.NewestAvailable(Published, null));
         Assert.Same(Published, WindowsRelease.NewestAvailable(Published, Published with { FromGitHub = true }));
-        Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
+        Assert.Equal("https://github.com/lucky889889/chromecast-voice-ime/releases/tag/v26-11-25.118", github.DownloadPage);
     }
 
     [Theory]

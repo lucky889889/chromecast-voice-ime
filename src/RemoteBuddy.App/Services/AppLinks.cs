@@ -11,7 +11,10 @@ internal static class AppLinks
 {
     private const string ChineseWebsiteUrl = "https://remote.zfdang.com";
     private const string EnglishWebsiteUrl = "https://remote.zfdang.com/index.en.html";
-    internal const string GitHubUrl = "https://github.com/zfdang/remote-buddy-windows";
+    internal const string ProjectGitHubUrl = "https://github.com/lucky889889/chromecast-voice-ime";
+    internal const string ProjectReleasesUrl = "https://github.com/lucky889889/chromecast-voice-ime/releases";
+    internal const string UpstreamGitHubUrl = "https://github.com/zfdang/remote-buddy-windows";
+    internal const string GitHubUrl = UpstreamGitHubUrl;
     internal const string CapsWriterReleasesUrl = "https://github.com/HaujetZhao/CapsWriter-Offline/releases";
 
     internal static string WebsiteUrl => AppLocalization.IsChinese ? ChineseWebsiteUrl : EnglishWebsiteUrl;
