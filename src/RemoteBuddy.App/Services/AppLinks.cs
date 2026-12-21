@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Diagnostics;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.Services;
 
@@ -10,6 +12,7 @@ internal static class AppLinks
     private const string ChineseWebsiteUrl = "https://remote.zfdang.com";
     private const string EnglishWebsiteUrl = "https://remote.zfdang.com/index.en.html";
     internal const string GitHubUrl = "https://github.com/zfdang/remote-buddy-windows";
+    internal const string CapsWriterReleasesUrl = "https://github.com/HaujetZhao/CapsWriter-Offline/releases";
 
     internal static string WebsiteUrl => AppLocalization.IsChinese ? ChineseWebsiteUrl : EnglishWebsiteUrl;
     internal static string DevicesFaqUrl => FaqSection("hardware");
@@ -28,6 +31,31 @@ internal static class AppLinks
 
     internal static void OpenExternalUrl(string? url)
     {
-        if (!string.IsNullOrWhiteSpace(url)) WindowsApplicationLauncher.OpenUrl(url);
+        if (string.IsNullOrWhiteSpace(url)) return;
+
+        string? failureReason = null;
+        bool opened = WindowsApplicationLauncher.OpenUrl(url, reason => failureReason = reason);
+        if (opened) return;
+
+        // When the Windows desktop shell itself runs elevated (e.g. UAC disabled / built-in Admin),
+        // ExplorerShellLauncher refuses to de-elevate; fall back to direct ShellExecute for safe web URLs.
+        if (CustomActionUrlPolicy.TryValidateUrl(url, out var uri) &&
+            uri != null &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+                return;
+            }
+            catch (Exception ex)
+            {
+                failureReason = ex.Message;
+            }
+        }
+
+        ActionFeedback.ReportFailure(
+            AppLocalization.Get("Service_Launch_OpenUrl"),
+            failureReason ?? AppLocalization.Get("Service_Launch_InvalidUrl"));
     }
 }

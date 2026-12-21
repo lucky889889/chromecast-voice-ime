@@ -12,7 +12,7 @@ public sealed class TypelessInputTool : VoiceInputToolDefinition
     public override string DisplayNameKey => "Integrations_Typeless_Title";
     public override string CardDescriptionKey => "Integrations_Typeless_Setup";
     public override string CardSummaryKey => "Integrations_Typeless_Summary";
-    public override string DefaultShortcut => "Ctrl+Alt+V";
+    public override string DefaultShortcut => "RAlt";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.ClickToToggle;
     public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.ClickToToggle];
 

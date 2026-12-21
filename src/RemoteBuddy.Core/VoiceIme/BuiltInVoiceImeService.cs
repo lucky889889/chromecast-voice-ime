@@ -83,6 +83,11 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
             return new BuiltInVoiceResult(false, string.Empty, string.Empty, false, ErrorMessage: "录音时间过短，已忽略。");
         }
 
+        if (!HasAudibleSpeech(pcm16Samples))
+        {
+            return new BuiltInVoiceResult(false, string.Empty, string.Empty, false, ErrorMessage: "未检测到说话声音，已忽略。");
+        }
+
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(effective.RequestTimeoutSeconds));
 
@@ -111,6 +116,12 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
         if (string.IsNullOrWhiteSpace(rawText))
         {
             return new BuiltInVoiceResult(false, string.Empty, string.Empty, false, ErrorMessage: "未识别到有效语音内容。");
+        }
+
+        if (IsLikelyHotwordHallucination(rawText, effective.Hotwords))
+        {
+            AppLogger.Warn($"Suppressed suspected ASR hotword hallucination output (len={rawText.Length}).", nameof(BuiltInVoiceImeService));
+            return new BuiltInVoiceResult(false, string.Empty, string.Empty, false, ErrorMessage: "未检测到说话声音，已忽略。");
         }
 
         string processed = effective.FilterFillerWordsLocally
@@ -228,6 +239,11 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
         {
             throw new InvalidOperationException($"无效的 ASR 接口地址：{config.AsrEndpoint}");
         }
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException(
+                $"当前选择了 OpenAI HTTP 模式，但地址为 {uri.Scheme}://。如需连本机千问服务，请把「语音识别引擎」切回「本机千问 Qwen3-ASR」或点顶部预设按钮。");
+        }
 
         if (string.IsNullOrWhiteSpace(config.AsrApiKey) && !IsLoopbackOrLan(config.AsrEndpoint))
         {
@@ -282,6 +298,7 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
         }
 
         using var ws = _webSocketFactory();
+        ConfigureCapsWriterWebSocket(ws, uri);
         await ws.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
 
         string taskId = Guid.NewGuid().ToString("N");
@@ -424,6 +441,7 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(5));
             using var ws = _webSocketFactory();
+            ConfigureCapsWriterWebSocket(ws, uri);
             await ws.ConnectAsync(uri, cts.Token).ConfigureAwait(false);
             await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "ping", CancellationToken.None).ConfigureAwait(false);
             return (true, $"CapsWriter WebSocket 连接正常（{endpoint}）");
@@ -442,6 +460,11 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
         {
             return (false, $"无效的 ASR 地址：{endpoint}");
+        }
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return (false,
+                $"当前选择了 OpenAI HTTP 模式，但地址是 {uri.Scheme}://（WebSocket）。如需连本机千问服务，请将「语音识别引擎」切回「本机千问 Qwen3-ASR」或点击顶部预设按钮。");
         }
 
         string modelsUrl = endpoint.EndsWith("/audio/transcriptions", StringComparison.OrdinalIgnoreCase)
@@ -476,6 +499,87 @@ public sealed class BuiltInVoiceImeService : IBuiltInVoiceImeService
         catch (Exception ex)
         {
             return (false, $"无法连接 ASR 接口：{ex.Message}");
+        }
+    }
+
+    internal static bool HasAudibleSpeech(short[] pcm16Samples)
+    {
+        if (pcm16Samples == null || pcm16Samples.Length == 0) return false;
+
+        // 50ms sliding windows at 16 kHz (800 samples) to distinguish real speech from silent press/release noise.
+        const int windowSamples = 800;
+        const int minPeakAmplitude = 320;
+        const double minWindowRms = 0.006;
+
+        int peakAbs = 0;
+        double maxWindowRms = 0;
+        int len = pcm16Samples.Length;
+
+        for (int start = 0; start < len; start += windowSamples)
+        {
+            int end = Math.Min(start + windowSamples, len);
+            double sumSquares = 0;
+            for (int i = start; i < end; i++)
+            {
+                int v = pcm16Samples[i];
+                int abs = v == short.MinValue ? 32768 : Math.Abs(v);
+                if (abs > peakAbs) peakAbs = abs;
+                double norm = v / 32768.0;
+                sumSquares += norm * norm;
+            }
+            double rms = Math.Sqrt(sumSquares / (end - start));
+            if (rms > maxWindowRms) maxWindowRms = rms;
+        }
+
+        return peakAbs >= minPeakAmplitude && maxWindowRms >= minWindowRms;
+    }
+
+    internal static bool IsLikelyHotwordHallucination(string transcript, string? hotwords)
+    {
+        if (string.IsNullOrWhiteSpace(transcript) || string.IsNullOrWhiteSpace(hotwords))
+            return false;
+
+        string[] terms = hotwords
+            .Split([',', '，', '、', ';', '；', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim())
+            .Where(t => t.Length >= 2)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(t => t.Length)
+            .ToArray();
+
+        if (terms.Length < 3) return false;
+
+        string remaining = transcript;
+        int matchedDistinctTerms = 0;
+        foreach (string term in terms)
+        {
+            if (remaining.Contains(term, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedDistinctTerms++;
+                remaining = remaining.Replace(term, string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        if (matchedDistinctTerms < 3) return false;
+
+        int leftoverMeaningfulChars = 0;
+        foreach (char c in remaining)
+        {
+            if (char.IsWhiteSpace(c) || char.IsPunctuation(c) || char.IsSymbol(c)) continue;
+            leftoverMeaningfulChars++;
+        }
+
+        return leftoverMeaningfulChars <= 2;
+    }
+
+    internal static void ConfigureCapsWriterWebSocket(ClientWebSocket ws, Uri uri)
+    {
+        // CapsWriter-Offline (Python websockets 16+) serves with subprotocols=["binary"]
+        // and rejects handshakes without Sec-WebSocket-Protocol: binary with HTTP 400.
+        ws.Options.AddSubProtocol("binary");
+        if (IsLoopbackOrLan(uri.ToString()))
+        {
+            ws.Options.Proxy = null;
         }
     }
 

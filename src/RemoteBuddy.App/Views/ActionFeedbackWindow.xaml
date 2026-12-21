@@ -26,6 +26,11 @@
             <TextBlock x:Name="FeedbackMessage" Margin="0,6,0,0" FontSize="12" MaxHeight="90"
                        Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
                        TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+            <Border x:Name="VoiceWaveformHost" Margin="0,10,0,2" Height="28" Padding="10,2"
+                    CornerRadius="8" Background="#1438BDF8" Visibility="Collapsed">
+                <StackPanel x:Name="VoiceWaveformBars" Orientation="Horizontal"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <StackPanel x:Name="RecoveryActionPanel" Margin="0,10,0,0" Orientation="Horizontal"
                         Visibility="Collapsed">
                 <Button x:Name="RecoveryActionButton" Padding="10,4" FontSize="12"

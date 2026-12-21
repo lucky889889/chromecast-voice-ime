@@ -135,7 +135,18 @@
                         <!-- Divider 2 -->
                         <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="6,8"/>
 
-                        <!-- Group 3: About -->
+                        <!-- Group 3: Supported Voice Tools & About -->
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_SupportedTools}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=SupportedTools}"
+                                Command="{Binding NavigateCommand}" CommandParameter="SupportedTools">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 2.5,3 L 6.5,3 L 6.5,7 L 2.5,7 Z M 9.5,3 L 13.5,3 L 13.5,7 L 9.5,7 Z M 2.5,9.5 L 6.5,9.5 L 6.5,13.5 L 2.5,13.5 Z M 9.5,9.5 L 13.5,9.5 L 13.5,13.5 L 9.5,13.5 Z"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.3" StrokeLineJoin="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_SupportedTools}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button Style="{StaticResource SidebarNavButtonStyle}"
                                 AutomationProperties.Name="{resources:Loc Nav_About}" AutomationProperties.HelpText="{Binding AboutVm.UpdateBadgeDescription}"
                                 Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=About}"

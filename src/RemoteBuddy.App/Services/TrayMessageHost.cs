@@ -396,7 +396,8 @@ internal sealed class TrayMessageHost : IDisposable
                 var window = new ActionFeedbackWindow(
                     onDismiss: () => center.Dismiss(),
                     onRecoveryAction: () => center.TriggerRecoveryAction(),
-                    onHoverChanged: hovering => center.SetHovering(hovering));
+                    onHoverChanged: hovering => center.SetHovering(hovering),
+                    getVoiceLevel: () => center.CurrentVoiceLevel);
                 window.Closed += (_, _) =>
                 {
                     if (ReferenceEquals(_actionFeedbackWindow, window))

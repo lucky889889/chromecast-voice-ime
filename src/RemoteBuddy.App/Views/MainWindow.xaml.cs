@@ -177,6 +177,7 @@ public partial class MainWindow : Window
         "Permissions" or "Environment" => new EnvironmentPage { DataContext = vm.EnvironmentVm },
         "Devices" or "Connection" => new DevicesPage { DataContext = vm.DevicesVm },
         "Integrations" => new IntegrationsPage { DataContext = vm.IntegrationsVm },
+        "SupportedTools" => new SupportedToolsPage { DataContext = vm.IntegrationsVm },
         "Mapping" => new MappingPage { DataContext = vm.MappingVm },
         "CommonPhrases" => new CommonPhrasesPage { DataContext = vm.CommonPhrasesVm },
         "AppIntegration" => new AppIntegrationPage { DataContext = vm.AppIntegrationVm },

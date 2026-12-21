@@ -1090,7 +1090,7 @@ public class ConvertersAndViewModelTests
 
     [Theory]
     [InlineData(TargetInputTool.WisprFlow, "Ctrl+Win", VoiceTriggerMode.HoldToTalk, "Wispr Flow")]
-    [InlineData(TargetInputTool.Typeless, "Ctrl+Alt+V", VoiceTriggerMode.ClickToToggle, "Typeless 智能转写")]
+    [InlineData(TargetInputTool.Typeless, "RAlt", VoiceTriggerMode.ClickToToggle, "Typeless 智能转写")]
     public void VoiceToolPreset_StagesShortcutAndTriggerModeUntilTranscriptionVerification(
         TargetInputTool tool, string shortcut, VoiceTriggerMode triggerMode, string displayName)
     {

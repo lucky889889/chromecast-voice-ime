@@ -144,7 +144,7 @@ public class VoiceInputToolCatalogTests
 
             wizard.ApplyPreset(nameof(TargetInputTool.Typeless));
             Assert.Equal(TargetInputTool.Typeless, wizard.SelectedTool);
-            Assert.Equal("Ctrl+Alt+V", wizard.ShortcutText);
+            Assert.Equal("RAlt", wizard.ShortcutText);
             Assert.Equal(VoiceTriggerMode.ClickToToggle, wizard.TriggerMode);
             Assert.Equal(TargetInputTool.Typeless, wizard.AvailableInputTools.Single(t => t.IsSelected).Tool);
         }

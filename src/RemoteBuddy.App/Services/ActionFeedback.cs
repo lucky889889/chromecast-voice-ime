@@ -13,13 +13,22 @@ internal enum ActionFeedbackKind
     Failure
 }
 
+internal enum ActionFeedbackVisualMode
+{
+    None = 0,
+    VoiceListening = 1,
+    VoiceProcessing = 2
+}
+
 internal sealed record ActionFeedbackEvent(
     ActionFeedbackKind Kind,
     string ActionId,
     string ActionName,
     string? Message = null,
     string? RecoveryActionText = null,
-    Action? RecoveryAction = null);
+    Action? RecoveryAction = null,
+    ActionFeedbackVisualMode VisualMode = ActionFeedbackVisualMode.None,
+    TimeSpan? DurationOverride = null);
 
 internal sealed record ActionFeedbackPresentation(
     Guid Id,
@@ -30,7 +39,8 @@ internal sealed record ActionFeedbackPresentation(
     int Count,
     TimeSpan Duration,
     string? RecoveryActionText = null,
-    Action? RecoveryAction = null);
+    Action? RecoveryAction = null,
+    ActionFeedbackVisualMode VisualMode = ActionFeedbackVisualMode.None);
 
 /// <summary>
 /// Coordinates action execution HUD presentations: visibility gates, repeat/multi-action
@@ -67,8 +77,17 @@ internal sealed class ActionFeedbackCenter
     private DateTimeOffset? _expiresAt;
     private bool _isHovering;
     private TimeSpan? _remainingOnHover;
+    private float _currentVoiceLevel;
 
     public event Action<ActionFeedbackPresentation?>? PresentationChanged;
+
+    public float CurrentVoiceLevel => Volatile.Read(ref _currentVoiceLevel);
+
+    public void UpdateVoiceLevel(float level)
+    {
+        float clamped = float.IsFinite(level) ? Math.Clamp(level, 0f, 1f) : 0f;
+        Volatile.Write(ref _currentVoiceLevel, clamped);
+    }
 
     public ActionFeedbackPresentation? CurrentPresentation
     {
@@ -104,8 +123,19 @@ internal sealed class ActionFeedbackCenter
     public ActionFeedbackPresentation? RecordSuccess(string actionId, string actionName) =>
         Record(new ActionFeedbackEvent(ActionFeedbackKind.Success, actionId, actionName));
 
-    public ActionFeedbackPresentation? RecordStatus(string actionId, string actionName, string message) =>
-        Record(new ActionFeedbackEvent(ActionFeedbackKind.Status, actionId, actionName, message));
+    public ActionFeedbackPresentation? RecordStatus(
+        string actionId,
+        string actionName,
+        string message,
+        ActionFeedbackVisualMode visualMode = ActionFeedbackVisualMode.None,
+        TimeSpan? durationOverride = null) =>
+        Record(new ActionFeedbackEvent(
+            ActionFeedbackKind.Status,
+            actionId,
+            actionName,
+            message,
+            VisualMode: visualMode,
+            DurationOverride: durationOverride));
 
     public ActionFeedbackPresentation? RecordFailure(
         string actionId,
@@ -186,6 +216,9 @@ internal sealed class ActionFeedbackCenter
                     case ActionFeedbackKind.Status:
                     {
                         count = 1;
+                        TimeSpan duration = evt.DurationOverride is { } customDuration && customDuration > TimeSpan.Zero
+                            ? customDuration
+                            : _statusDuration;
                         presented = new ActionFeedbackPresentation(
                             Guid.NewGuid(),
                             ActionFeedbackKind.Status,
@@ -193,7 +226,8 @@ internal sealed class ActionFeedbackCenter
                             evt.ActionName,
                             evt.Message,
                             1,
-                            _statusDuration);
+                            duration,
+                            VisualMode: evt.VisualMode);
                         InstallLocked(presented, timestamp);
                         _lastPresented = new LastPresented(
                             ActionFeedbackKind.Status,

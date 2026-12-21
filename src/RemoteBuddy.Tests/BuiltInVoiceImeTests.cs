@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Http;
+using System.Net.WebSockets;
 using System.Text;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
@@ -179,6 +180,16 @@ public sealed class BuiltInVoiceImeTests
         Assert.Empty(buffer.CompleteAndTakeSamples());
     }
 
+    private static short[] CreateSpeechSamples(int count = 8000, short amplitude = 3200)
+    {
+        short[] samples = new short[count];
+        for (int i = 0; i < count; i++)
+        {
+            samples[i] = (short)(Math.Sin(i * 0.18) * amplitude);
+        }
+        return samples;
+    }
+
     [Fact]
     public async Task BuiltInVoiceImeService_TranscribesPureOfflineWithLocalWhisperAndDeepSeekPolish()
     {
@@ -210,7 +221,7 @@ public sealed class BuiltInVoiceImeTests
         };
 
         var stages = new List<BuiltInVoiceStage>();
-        var result = await service.ProcessAudioAsync(new short[8000], config, stages.Add);
+        var result = await service.ProcessAudioAsync(CreateSpeechSamples(8000), config, stages.Add);
 
         Assert.True(result.Success);
         Assert.True(result.WasPolished);
@@ -240,7 +251,7 @@ public sealed class BuiltInVoiceImeTests
             LlmApiKey = "sk-cp-test"
         };
 
-        var result = await service.ProcessAudioAsync(new short[8000], config);
+        var result = await service.ProcessAudioAsync(CreateSpeechSamples(8000), config);
 
         Assert.True(result.Success);
         Assert.False(result.WasPolished);
@@ -285,5 +296,97 @@ public sealed class BuiltInVoiceImeTests
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
+    }
+
+    [Fact]
+    public void ConfigureCapsWriterWebSocket_DisablesProxyForLoopbackAndAddsBinarySubProtocol()
+    {
+        using var localWs = new ClientWebSocket();
+        BuiltInVoiceImeService.ConfigureCapsWriterWebSocket(localWs, new Uri("ws://127.0.0.1:6016"));
+        Assert.Null(localWs.Options.Proxy);
+        Assert.Throws<ArgumentException>(() => localWs.Options.AddSubProtocol("binary"));
+
+        using var remoteWs = new ClientWebSocket();
+        BuiltInVoiceImeService.ConfigureCapsWriterWebSocket(remoteWs, new Uri("wss://asr.example.com/ws"));
+        Assert.Throws<ArgumentException>(() => remoteWs.Options.AddSubProtocol("binary"));
+    }
+
+    [Fact]
+    public void VoiceWaveformHelpers_ComputeLevelAndBuildEngineTitle()
+    {
+        Assert.Equal(0f, MainViewModel.ComputeNormalizedVoiceLevel([]));
+        Assert.Equal(0f, MainViewModel.ComputeNormalizedVoiceLevel(new short[320]));
+
+        short[] speech = new short[320];
+        for (int i = 0; i < speech.Length; i++)
+        {
+            speech[i] = (short)(Math.Sin(i * 0.2) * 3200);
+        }
+        float level = MainViewModel.ComputeNormalizedVoiceLevel(speech);
+        Assert.InRange(level, 0.2f, 1.0f);
+
+        var qwenCfg = new BuiltInVoiceImeConfig
+        {
+            AsrProvider = BuiltInAsrProvider.CapsWriterWebSocket,
+            AsrModel = "Qwen3-ASR-1.7B",
+            LlmPolishEnabled = true,
+            LlmEndpoint = BuiltInVoiceImeConfig.DeepSeekLlmEndpoint
+        };
+        string title = MainViewModel.BuildBuiltInVoiceFeedbackTitle(qwenCfg);
+        Assert.Contains("Qwen3-ASR-1.7B", title);
+        Assert.Contains("DeepSeek", title);
+
+        var center = new ActionFeedbackCenter();
+        var presented = center.RecordStatus(
+            "builtin_voice_ime",
+            title,
+            "Listening...",
+            ActionFeedbackVisualMode.VoiceListening,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(presented);
+        Assert.Equal(ActionFeedbackVisualMode.VoiceListening, presented!.VisualMode);
+        Assert.Equal(TimeSpan.FromMinutes(5), presented.Duration);
+        center.UpdateVoiceLevel(level);
+        Assert.Equal(level, center.CurrentVoiceLevel);
+    }
+
+    [Fact]
+    public async Task BuiltInVoiceImeService_IgnoresSilenceAndSuppressesHotwordHallucination()
+    {
+        var whisper = new StubLocalWhisperTranscriber(BuiltInVoiceImeConfig.DefaultHotwords + BuiltInVoiceImeConfig.DefaultHotwords);
+        using var service = new BuiltInVoiceImeService(localWhisper: whisper);
+        var config = new BuiltInVoiceImeConfig
+        {
+            AsrProvider = BuiltInAsrProvider.BuiltInLocalWhisper
+        };
+
+        // 1. Pure silence is dropped before reaching ASR.
+        var silentResult = await service.ProcessAudioAsync(new short[16000], config);
+        Assert.False(silentResult.Success);
+        Assert.Equal(0, whisper.ReceivedSampleCount);
+        Assert.Contains("未检测到说话声音", silentResult.ErrorMessage);
+
+        // 2. If ASR echoes the hotwords list anyway, hallucination filter suppresses it.
+        var hallucinated = await service.ProcessAudioAsync(CreateSpeechSamples(16000), config);
+        Assert.False(hallucinated.Success);
+        Assert.Equal(16000, whisper.ReceivedSampleCount);
+        Assert.True(BuiltInVoiceImeService.IsLikelyHotwordHallucination(
+            BuiltInVoiceImeConfig.DefaultHotwords + BuiltInVoiceImeConfig.DefaultHotwords,
+            BuiltInVoiceImeConfig.DefaultHotwords));
+
+        // 3. Real sentence containing multiple hotwords is NOT suppressed.
+        Assert.False(BuiltInVoiceImeService.IsLikelyHotwordHallucination(
+            "打开 Obsidian 和 Antigravity 测试一下 Chromecast 蓝牙遥控器。",
+            BuiltInVoiceImeConfig.DefaultHotwords));
+
+        // 4. OpenAI HTTP mode with ws:// endpoint returns clear guidance instead of HTTP 426.
+        var mismatchCfg = new BuiltInVoiceImeConfig
+        {
+            AsrProvider = BuiltInAsrProvider.OpenAiCompatible,
+            AsrEndpoint = BuiltInVoiceImeConfig.LocalCapsWriterEndpoint
+        };
+        var conn = await service.TestConnectionAsync(mismatchCfg);
+        Assert.False(conn.AsrOk);
+        Assert.Contains("本机千问 Qwen3-ASR", conn.AsrMessage);
     }
 }
