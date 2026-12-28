@@ -6,6 +6,7 @@ using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.VoiceIme;
+using RemoteBuddy.Platform.Windows.Input;
 using RemoteBuddy.Platform.Windows.VoiceIme;
 
 namespace RemoteBuddy.App.ViewModels;
@@ -32,6 +33,7 @@ public partial class MainViewModel
     }
 
     internal Task PendingBuiltInVoiceTaskForTest { get; private set; } = Task.CompletedTask;
+    internal Func<string, bool> SendUnicodeTextFallbackForTest { get; set; } = NativeInputSender.SendUnicodeTextForVoice;
 
     internal void SyncBuiltInVoiceAudioMode()
     {
@@ -224,6 +226,16 @@ public partial class MainViewModel
                 }
 
                 bool inserted = CommonPhraseInserterForTest.InsertText(result.FinalText);
+                string insertMethod = "clipboard";
+                if (!inserted)
+                {
+                    AppLogger.Info(
+                        "Clipboard paste insertion returned false (clipboard likely holds a screenshot/file or is busy); falling back to direct Unicode SendInput.",
+                        "MainViewModel");
+                    inserted = SendUnicodeTextFallbackForTest(result.FinalText);
+                    insertMethod = "unicode_sendinput";
+                }
+
                 if (!inserted)
                 {
                     ActionFeedbackCenter.RecordFailure(
@@ -234,7 +246,7 @@ public partial class MainViewModel
                 }
 
                 AppLogger.Info(
-                    $"Built-in LLM voice inserted {result.FinalText.Length} chars (polished={result.WasPolished})",
+                    $"Built-in LLM voice inserted {result.FinalText.Length} chars (method={insertMethod}, polished={result.WasPolished})",
                     "MainViewModel");
 
                 if (!string.IsNullOrWhiteSpace(result.WarningMessage))

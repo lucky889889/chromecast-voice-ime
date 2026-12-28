@@ -360,6 +360,7 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             else if (!TryCaptureSnapshotLocked(out snapshot))
             {
                 // Refuse to clear clipboard formats that cannot be completely preserved.
+                AppLogger.Info("Clipboard write skipped: current clipboard contains unsupported or un-snapshottable formats", "CommonPhraseInserter");
                 return false;
             }
 
@@ -462,10 +463,10 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
     private static bool TryOpenClipboardWithRetry(nint ownerHwnd)
     {
         if (ownerHwnd == 0) return false;
-        for (int attempt = 0; attempt < 10; attempt++)
+        for (int attempt = 0; attempt < 20; attempt++)
         {
             if (OpenClipboard(ownerHwnd)) return true;
-            Thread.Sleep(10);
+            Thread.Sleep(15);
         }
         return false;
     }

@@ -389,4 +389,66 @@ public sealed class BuiltInVoiceImeTests
         Assert.False(conn.AsrOk);
         Assert.Contains("本机千问 Qwen3-ASR", conn.AsrMessage);
     }
+
+    private sealed class FailingPhraseInserter : ICommonPhraseInserter
+    {
+        public int Attempts { get; private set; }
+        public CommonPhraseTarget? CaptureTarget() => null;
+        public bool IsTargetActive(CommonPhraseTarget target) => true;
+        public bool InsertText(string text, CommonPhraseTarget? expectedTarget = null)
+        {
+            Attempts++;
+            return false;
+        }
+        public void RestorePendingClipboard() { }
+    }
+
+    [Fact]
+    public async Task MainViewModel_BuiltInLlmVoice_FallsBackToUnicodeSendInput_WhenClipboardPasteFails()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-builtin-ime-fallback-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new FakeBluetoothManager();
+            var failingClipboard = new FailingPhraseInserter();
+            var fallbackTexts = new List<string>();
+            var stubVoice = new StubBuiltInVoiceService(new BuiltInVoiceResult(true, "剪贴板有截图也能正常上屏。", "剪贴板有截图也能正常上屏。", false));
+
+            using var vm = new MainViewModel(config, bt);
+            vm.CommonPhraseInserterForTest = failingClipboard;
+            vm.BuiltInVoiceImeServiceForTest = stubVoice;
+            vm.SendUnicodeTextFallbackForTest = text =>
+            {
+                fallbackTexts.Add(text);
+                return true;
+            };
+
+            vm.IntegrationsVm.ApplyQwen3AsrOfflinePresetCommand.Execute(null);
+            vm.IntegrationsVm.BuiltInAutoStartCapsWriterServer = false;
+            vm.IntegrationsVm.ActivateBuiltInLlmVoiceCommand.Execute(null);
+
+            bt.EmitSession(CreateSpeechSamples(8000));
+            await vm.PendingBuiltInVoiceTaskForTest;
+
+            Assert.Equal(1, failingClipboard.Attempts);
+            Assert.Single(fallbackTexts);
+            Assert.Equal("剪贴板有截图也能正常上屏。", fallbackTexts[0]);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+
+            // When both clipboard paste and Unicode fallback fail, surface failure toast.
+            vm.SendUnicodeTextFallbackForTest = _ => false;
+            bt.EmitSession(CreateSpeechSamples(8000));
+            await vm.PendingBuiltInVoiceTaskForTest;
+
+            Assert.Equal(2, failingClipboard.Attempts);
+            Assert.NotNull(vm.ActionFeedbackCenter.CurrentPresentation);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation!.Kind);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }

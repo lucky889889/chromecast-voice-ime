@@ -479,6 +479,76 @@ public static class NativeInputSender
         return sent == inputArray.Length;
     }
 
+    /// <summary>
+    /// Inserts recognized voice text directly via KEYEVENTF_UNICODE without touching the clipboard.
+    /// Uses Shift+Enter for newlines so chat/AI composers do not submit prematurely, and chunks long
+    /// text to avoid input-queue drops in Electron/Chromium apps.
+    /// </summary>
+    public static bool SendUnicodeTextForVoice(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+
+        string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+        const int maxCharsPerBatch = 32;
+        var batch = new List<INPUT>(maxCharsPerBatch * 2 + 4);
+        int charsInBatch = 0;
+
+        bool FlushBatch()
+        {
+            if (batch.Count == 0) return true;
+            var inputArray = batch.ToArray();
+            uint sent = SendInput((uint)inputArray.Length, inputArray, Marshal.SizeOf<INPUT>());
+            if (sent > 0 && sent < inputArray.Length)
+            {
+                ReleasePartialSendInputs(inputArray, sent);
+            }
+            batch.Clear();
+            charsInBatch = 0;
+            return sent == inputArray.Length;
+        }
+
+        foreach (char c in normalized)
+        {
+            if (c == '\n')
+            {
+                // Shift+Enter keeps multiline text inside composers instead of submitting.
+                batch.Add(CreateKeyInput(VK_LSHIFT, false));
+                batch.Add(CreateKeyInput(VK_RETURN, false));
+                batch.Add(CreateKeyInput(VK_RETURN, true));
+                batch.Add(CreateKeyInput(VK_LSHIFT, true));
+            }
+            else
+            {
+                batch.Add(new INPUT
+                {
+                    type = INPUT_KEYBOARD,
+                    u = new InputUnion
+                    {
+                        ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE, dwExtraInfo = SyntheticEventMarker }
+                    }
+                });
+                batch.Add(new INPUT
+                {
+                    type = INPUT_KEYBOARD,
+                    u = new InputUnion
+                    {
+                        ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, dwExtraInfo = SyntheticEventMarker }
+                    }
+                });
+            }
+
+            charsInBatch++;
+            // Do not split between a UTF-16 high surrogate and its low surrogate.
+            if (charsInBatch >= maxCharsPerBatch && !char.IsHighSurrogate(c))
+            {
+                if (!FlushBatch()) return false;
+                Thread.Sleep(2);
+            }
+        }
+
+        return FlushBatch();
+    }
+
     public static bool SendMouseWheel(int lines)
     {
         if (lines == 0) return false;
